@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=T1-Customizer
+Comment=Configure the T1 mini keyboard
+Comment[ja]=T1ミニキーボードの設定ツール
+Exec=t1-keyboard-config-gui
+Icon=t1-customizer
+Terminal=false
+Categories=Utility;HardwareSettings;
+StartupNotify=true

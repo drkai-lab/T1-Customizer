@@ -86,6 +86,12 @@ In the GUI select `KEY1`, open the `Multimedia` tab, pick "Play/Pause" and
 press **Write**. Then run `--watch` again and press KEY1; it should now
 report `KEY_PLAYPAUSE` (write "None" to restore the original).
 
+## Linux packages
+
+Debian/Ubuntu users can install the `.deb` attached to each release;
+Arch users can build from the PKGBUILD in `packaging/arch/`. See
+[docs/linux-packages.md](docs/linux-packages.md) for the commands.
+
 ## Build from source
 
 ```bash

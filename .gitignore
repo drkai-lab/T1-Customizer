@@ -6,5 +6,6 @@ build/
 decompiled/
 Release/
 dist-win/
+dist-deb/
 dist/
 rust/target/

@@ -1,0 +1,5 @@
+# T1 mini keyboard (1189:8890) - allow config access without root
+# uaccess grants the locally logged-in user access to the device nodes.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1189", ATTRS{idProduct}=="8890", TAG+="uaccess"
+# usb device node (for SET_REPORT control transfers)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1189", ATTRS{idProduct}=="8890", TAG+="uaccess"

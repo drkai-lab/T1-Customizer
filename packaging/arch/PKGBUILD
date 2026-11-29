@@ -1,0 +1,35 @@
+# Maintainer: AppWizz Kai
+pkgname=t1-customizer
+pkgver=1.0.6
+pkgrel=1
+pkgdesc="Free configuration tool for the T1 mini keyboard (VID 1189 / PID 8890)"
+arch=('x86_64')
+url="https://github.com/drkai-lab/T1-Customizer"
+license=('MIT')
+depends=('gtk3' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'at-spi2-core'
+         'libayatana-appindicator' 'libepoxy' 'libglvnd' 'libxkbcommon'
+         'wayland' 'libx11')
+makedepends=('cargo' 'pkgconf')
+optdepends=('pipewire-utils: dial volume control via wpctl')
+source=("https://github.com/drkai-lab/T1-Customizer/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "T1-Customizer-$pkgver/rust"
+    cargo build --release --locked
+}
+
+package() {
+    cd "T1-Customizer-$pkgver"
+    install -Dm755 rust/target/release/t1-keyboard-config-gui \
+        "$pkgdir/usr/bin/t1-keyboard-config-gui"
+    install -Dm755 rust/target/release/t1-keyboard-config \
+        "$pkgdir/usr/bin/t1-keyboard-config"
+    install -Dm644 packaging/arch/t1-customizer.desktop \
+        "$pkgdir/usr/share/applications/t1-customizer.desktop"
+    install -Dm644 icons/app-1024.png \
+        "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/t1-customizer.png"
+    install -Dm644 packaging/udev/99-t1-keyboard.rules \
+        "$pkgdir/usr/lib/udev/rules.d/99-t1-keyboard.rules"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
