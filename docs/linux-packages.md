@@ -1,5 +1,8 @@
 # Linux packages
 
+The essential install steps are in the README's "Linux packages"
+section; this document is the longer reference.
+
 Installable packages for Debian/Ubuntu and Arch Linux. Both install the
 GUI (`t1-keyboard-config-gui`), the CLI (`t1-keyboard-config`), a
 desktop entry, the app icon, and the udev rule for the T1 keyboard

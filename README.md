@@ -88,9 +88,43 @@ report `KEY_PLAYPAUSE` (write "None" to restore the original).
 
 ## Linux packages
 
-Debian/Ubuntu users can install the `.deb` attached to each release;
-Arch users can build from the PKGBUILD in `packaging/arch/`. See
-[docs/linux-packages.md](docs/linux-packages.md) for the commands.
+Both packages install the GUI (`t1-keyboard-config-gui`), the CLI
+(`t1-keyboard-config`), a desktop entry, the app icon, and the udev
+rule for the T1 keyboard, so the device is accessible without root.
+
+### Debian / Ubuntu (.deb)
+
+Download `t1-customizer_1.0.6_amd64.deb` from the
+[v1.0.6 release](https://github.com/drkai-lab/T1-Customizer/releases/tag/v1.0.6)
+and install it with apt (which resolves dependencies):
+
+```bash
+sudo apt install ./t1-customizer_1.0.6_amd64.deb
+```
+
+After installing, unplug and replug the T1 once (so the new udev rule
+takes effect), then launch **T1-Customizer** from your app menu or run
+`t1-keyboard-config-gui`.
+
+### Arch Linux (PKGBUILD)
+
+You need `base-devel` installed. Clone this repository and build with
+the PKGBUILD in `packaging/arch/`:
+
+```bash
+git clone https://github.com/drkai-lab/T1-Customizer.git
+cd T1-Customizer/packaging/arch
+makepkg -si
+```
+
+`makepkg -s` installs the build dependencies (such as `cargo`) and
+`-i` installs the built package. This is a source build, so it takes
+a while. Afterwards, unplug and replug the T1 once, then launch
+**T1-Customizer** from your app menu or run `t1-keyboard-config-gui`.
+
+See [docs/linux-packages.md](docs/linux-packages.md) for details
+(building the .deb yourself, the `wpctl` note for dial volume, and
+more).
 
 ## Build from source
 
