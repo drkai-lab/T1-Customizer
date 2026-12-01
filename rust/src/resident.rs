@@ -88,11 +88,29 @@ pub fn knob_is_key_mode(settings: &Settings) -> bool {
 /// unchanged (knob rotation, media keys, everything) and also surfaced
 /// to the monitor loop in normalised form, so the dial keeps working
 /// while pair mode is on.
+///
+/// The pump also tracks the knob push from the same raw stream, so a
+/// KEY1..KEY3 sentinel press that starts while the knob is held can
+/// be diverted into a preset jump (`input::EV_PRESET_JUMP`, surfaced
+/// in order with the forwarded events) instead of feeding the engine.
+/// The stream here is single and ordered, so unlike the Windows hook
+/// there is no cross-stream race about which came first.
 #[cfg(target_os = "linux")]
 struct ChordPump {
     grabbed: input::GrabbedT1,
     engine: pair_chord::PairChordEngine,
     start: Instant,
+    /// The learned knob push code (kernel evdev code; normalisation
+    /// only remaps event types, so raw codes compare directly).
+    push_code: Option<u16>,
+    /// Preset gestures are available (the dial press action is the
+    /// volume-mode cycle, not key assignment).
+    gesture_ok: bool,
+    /// The knob push is currently down in the raw stream.
+    knob_held: bool,
+    /// KEY1..KEY3 sentinels diverted to a preset jump. Their ups are
+    /// swallowed too, and the engine never sees either edge.
+    jumped_down: [bool; 7],
     /// Physical modifier state in the T1's own event stream.
     lctrl: bool,
     lshift: bool,
@@ -110,7 +128,11 @@ struct ChordPump {
 
 #[cfg(target_os = "linux")]
 impl ChordPump {
-    fn open(cfg: pair_chord::PairChordConfig) -> Option<Self> {
+    fn open(
+        cfg: pair_chord::PairChordConfig,
+        push_code: Option<u16>,
+        gesture_ok: bool,
+    ) -> Option<Self> {
         let grabbed = input::GrabbedT1::open()?;
         state::log_line(&format!(
             "pair chords: monitor attached to {}",
@@ -120,6 +142,10 @@ impl ChordPump {
             grabbed,
             engine: pair_chord::PairChordEngine::new(cfg),
             start: Instant::now(),
+            push_code,
+            gesture_ok,
+            knob_held: false,
+            jumped_down: [false; 7],
             lctrl: false,
             lshift: false,
             virt_lctrl: false,
@@ -184,6 +210,17 @@ impl ChordPump {
                 42 => self.lshift = ev.value != 0,
                 _ => {}
             }
+            if Some(ev.code) == self.push_code {
+                // Track the knob push in the raw stream (a repeat
+                // keeps the state), so a sentinel press below can
+                // tell whether it started during a hold. The push
+                // event itself is forwarded and surfaced as usual.
+                match ev.value {
+                    1 => self.knob_held = true,
+                    0 => self.knob_held = false,
+                    _ => {}
+                }
+            }
             if ev.value == 0 && self.mods_released && matches!(ev.code, 29 | 42) {
                 // This modifier up was already delivered virtually ahead
                 // of an injection; do not deliver it twice.
@@ -195,6 +232,34 @@ impl ChordPump {
             if (59..=64).contains(&ev.code) {
                 let keynum = (ev.code - 58) as usize;
                 match ev.value {
+                    1 if self.jumped_down[keynum] => return, // repeat of a jumped key
+                    0 if self.jumped_down[keynum] => {
+                        self.jumped_down[keynum] = false;
+                        return;
+                    }
+                    2 if self.jumped_down[keynum] => return, // repeat
+                    1 if self.knob_held
+                        && self.gesture_ok
+                        && keynum <= 3
+                        && self.lctrl
+                        && self.lshift =>
+                    {
+                        // Hold-and-key preset jump: the sentinel is
+                        // diverted into a jump event, surfaced here in
+                        // stream order (after the knob press that
+                        // started the hold, before its release), and
+                        // the pair engine never sees it.
+                        self.jumped_down[keynum] = true;
+                        state::log_line(&format!(
+                            "preset jump: sentinel KEY{keynum} down while the knob is held"
+                        ));
+                        out.push(input::InputEvent {
+                            etype: input::EV_PRESET_JUMP,
+                            code: keynum as u16,
+                            value: 1,
+                        });
+                        return;
+                    }
                     1 if self.sentinel_down[keynum] => return, // duplicate
                     1 if self.lctrl && self.lshift => {
                         self.sentinel_down[keynum] = true;
@@ -323,6 +388,27 @@ fn apply_preset_to_device(preset: u8, led_written: &mut [bool; 4], force_led: bo
         }
     }
     device.close();
+}
+
+/// Apply one gesture-driven preset switch (a hold-twist step or a
+/// hold+KEY1..KEY3 jump): persist the new preset to the shared
+/// `layer` setting, push it to the device (layer switch plus the
+/// preset's LED effect), and re-anchor the preset-1 blink loop.
+/// Both gesture sources go through here so the device, settings and
+/// LED behaviour can never drift apart.
+fn apply_gesture_switch(
+    preset: u8,
+    reason: &str,
+    settings: &mut Settings,
+    mtime: &mut u128,
+    led_written: &mut [bool; 4],
+    led_loop: &mut LedLoop,
+) {
+    settings.insert("layer".into(), Value::from(preset));
+    let _ = settings::save_settings(settings);
+    *mtime = settings::settings_mtime();
+    apply_preset_to_device(preset, led_written, false, reason);
+    led_loop.sync(preset);
 }
 
 /// Host-driven LED loop for the active preset. Only preset 1 needs
@@ -537,7 +623,11 @@ fn monitor_loop() {
         #[cfg(target_os = "linux")]
         {
             if chord_cfg.enabled && chord_pump.is_none() {
-                chord_pump = ChordPump::open(chord_cfg.clone());
+                chord_pump = ChordPump::open(
+                    chord_cfg.clone(),
+                    push_code,
+                    press_action(&settings) == PressAction::Cycle,
+                );
                 if chord_pump.is_some() {
                     source = None;
                 }
@@ -601,7 +691,11 @@ fn monitor_loop() {
             if let Some(mut pump) = chord_pump.take() {
                 pump.shutdown();
                 if chord_cfg.enabled {
-                    chord_pump = ChordPump::open(chord_cfg.clone());
+                    chord_pump = ChordPump::open(
+                        chord_cfg.clone(),
+                        push_code,
+                        press_action(&settings) == PressAction::Cycle,
+                    );
                 }
             }
         }
@@ -625,6 +719,24 @@ fn monitor_loop() {
             }
         };
         for event in events {
+            if event.etype == input::EV_PRESET_JUMP {
+                // Hold + KEY1..KEY3, diverted by an interception path
+                // (the Windows hook or the Linux grab pump) out of a
+                // pair sentinel press. The tracker decides: it must
+                // still be held, and even a jump to the current preset
+                // consumes the press, so the release is not a tap.
+                if let Some(preset) = gesture.key_jump(event.code as u8) {
+                    apply_gesture_switch(
+                        preset,
+                        "hold-key",
+                        &mut settings,
+                        &mut mtime,
+                        &mut led_written,
+                        &mut led_loop,
+                    );
+                }
+                continue;
+            }
             if event.etype == EV_KEY && push_code == Some(event.code) {
                 if press_action(&settings) == PressAction::Key {
                     // The press is a written key assignment (K1-C / K2-C);
@@ -650,9 +762,10 @@ fn monitor_loop() {
                             modes.get(mode_idx).map(String::as_str).unwrap_or("mic")
                         ));
                     }
-                    // Guard failed: the release was a twist (or a
-                    // single-mode tap). The guard already consumed
-                    // it, so there is nothing left to do.
+                    // Guard failed: the release was consumed by a
+                    // gesture action — a twist or a KEY1..KEY3 jump —
+                    // (or was a single-mode tap). The guard already
+                    // handled it, so there is nothing left to do.
                     0 => {}
                     _ => {}
                 }
@@ -670,11 +783,14 @@ fn monitor_loop() {
                     // volume. The rotation is swallowed either way,
                     // so a held twist never leaks volume changes.
                     if let Some(preset) = gesture.rotate(event.value) {
-                        settings.insert("layer".into(), Value::from(preset));
-                        let _ = settings::save_settings(&settings);
-                        mtime = settings::settings_mtime();
-                        apply_preset_to_device(preset, &mut led_written, false, "hold-twist");
-                        led_loop.sync(preset);
+                        apply_gesture_switch(
+                            preset,
+                            "hold-twist",
+                            &mut settings,
+                            &mut mtime,
+                            &mut led_written,
+                            &mut led_loop,
+                        );
                     }
                     continue;
                 }

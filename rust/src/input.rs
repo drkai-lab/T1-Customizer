@@ -22,6 +22,14 @@ pub struct InputEvent {
     pub value: i32,
 }
 
+/// Synthetic event type, never produced by a device: a KEY1..KEY3
+/// preset jump, diverted from a pair sentinel by an interception
+/// path (the Windows hook here, the Linux grab pump in
+/// `resident.rs`) while the knob was held. `code` is the key number
+/// (1..=3). The monitor loop runs it through the preset gesture
+/// tracker like a twist step.
+pub const EV_PRESET_JUMP: u16 = 0x10;
+
 pub trait InputSource: Send {
     fn wait_events(&mut self, timeout: f64) -> Vec<InputEvent>;
     fn describe(&self) -> String;
@@ -524,6 +532,11 @@ fn mac_hid_input(tx: Sender<InputEvent>) -> Result<(), String> {
 // listen-only sources above cannot do: Linux grabs the T1 and re-emits
 // everything through a uinput virtual device; Windows uses a low-level
 // keyboard hook plus SendInput. macOS has no pair-chord path yet.
+// The same interception is what makes hold-the-knob + KEY1..KEY3
+// preset jumps possible: a sentinel is the only event the resident
+// can attribute to a physical key, so a sentinel press that starts
+// while the knob is held is diverted into an `EV_PRESET_JUMP` event
+// instead of reaching the pair engine.
 
 /// One raw kernel input event (Linux types: SYN=0, KEY=1, REL=2, MSC=4),
 /// before the normalisation the monitor loop applies.
@@ -714,6 +727,10 @@ struct PairHookState {
     /// counts as a sentinel release while its mark is set, even if the
     /// modifier ups were delivered first.
     sentinel_down: [bool; 7],
+    /// KEY1..KEY3 sentinels diverted to a preset jump (the knob was
+    /// held when they went down). Their ups are swallowed too, and
+    /// the pair engine never sees either edge.
+    jumped_down: [bool; 7],
     /// The physically held sentinel Ctrl/Shift were already cancelled
     /// with injected ups ahead of the first injection.
     mods_released: bool,
@@ -730,6 +747,7 @@ impl PairHookState {
             lctrl: false,
             lshift: false,
             sentinel_down: [false; 7],
+            jumped_down: [false; 7],
             mods_released: false,
             clock_base: None,
         }
@@ -763,6 +781,7 @@ impl PairHookState {
             self.execute(actions);
         }
         self.sentinel_down = [false; 7];
+        self.jumped_down = [false; 7];
         let summary = crate::resident::chords_summary(&cfg);
         self.engine = if cfg.enabled {
             Some(crate::pair_chord::PairChordEngine::new(cfg))
@@ -934,6 +953,15 @@ unsafe extern "system" fn pair_ll_keyboard(
                     return false;
                 }
                 let keynum = (vk - 0x70 + 1) as usize;
+                if state.jumped_down[keynum] {
+                    // Diverted to a preset jump on the way down; the
+                    // release (and any repeat) is swallowed too, and
+                    // the pair engine never sees either edge.
+                    if is_up {
+                        state.jumped_down[keynum] = false;
+                    }
+                    return true;
+                }
                 if is_up {
                     if !state.sentinel_down[keynum] {
                         return false;
@@ -953,6 +981,32 @@ unsafe extern "system" fn pair_ll_keyboard(
                 }
                 if !(state.lctrl && state.lshift) {
                     return false;
+                }
+                if keynum <= 3 && crate::resident::dial_is_held() {
+                    // Hold-and-key preset jump: while the knob is
+                    // held, a KEY1..KEY3 sentinel press jumps straight
+                    // to that preset instead of feeding the pair
+                    // engine. The monitor's held flag is only ever set
+                    // in volume-mode-cycle mode, so key assignment mode
+                    // never diverts. The jump rides the monitor's own
+                    // event queue, in send order behind the knob press
+                    // that set the flag.
+                    state.jumped_down[keynum] = true;
+                    state::log_line(&format!(
+                        "preset jump: sentinel KEY{keynum} down while the knob is held"
+                    ));
+                    let _ = RAW_TX
+                        .lock()
+                        .ok()
+                        .and_then(|tx| tx.as_ref().cloned())
+                        .map(|tx| {
+                            tx.send(InputEvent {
+                                etype: EV_PRESET_JUMP,
+                                code: keynum as u16,
+                                value: 1,
+                            })
+                        });
+                    return true;
                 }
                 state.sentinel_down[keynum] = true;
                 state::log_line(&format!("pair chords: sentinel KEY{keynum} down"));
