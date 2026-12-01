@@ -82,12 +82,13 @@ pub fn knob_is_key_mode(settings: &Settings) -> bool {
     press_action(settings) == PressAction::Key
 }
 
-/// Linux pair-chord path: the grabbed T1, the decide engine, and the
+/// Linux sentinel-interception path (pair chords and the preset
+/// jump share it): the grabbed T1, the decide engine, and the
 /// bookkeeping that keeps the virtual device's modifier state honest.
 /// Every non-sentinel event is forwarded through the virtual device
 /// unchanged (knob rotation, media keys, everything) and also surfaced
 /// to the monitor loop in normalised form, so the dial keeps working
-/// while pair mode is on.
+/// while interception is on.
 ///
 /// The pump also tracks the knob push from the same raw stream, so a
 /// KEY1..KEY3 sentinel press that starts while the knob is held can
@@ -261,7 +262,10 @@ impl ChordPump {
                         return;
                     }
                     1 if self.sentinel_down[keynum] => return, // duplicate
-                    1 if self.lctrl && self.lshift => {
+                    1 if self.lctrl
+                        && self.lshift
+                        && self.engine.config().intercepts(keynum as u8) =>
+                    {
                         self.sentinel_down[keynum] = true;
                         state::log_line(&format!("pair chords: sentinel KEY{keynum} down"));
                         let had_held = self.engine.next_deadline().is_some();
@@ -289,6 +293,11 @@ impl ChordPump {
                         return;
                     }
                     2 if self.sentinel_down[keynum] => return, // repeat
+                    // Anything else falls through and is forwarded
+                    // unchanged below — including a sentinel-shaped
+                    // press the config does not intercept (a jump-only
+                    // key with no recorded single: there is nothing to
+                    // replay, so the press must not be eaten).
                     _ => {}
                 }
             }
@@ -502,15 +511,17 @@ fn dial_step(settings: &Settings) -> f64 {
         .unwrap_or(0.05)
 }
 
-/// One-line summary of the pair-chord config the resident is running
-/// with. Logged at monitor start and whenever a settings reload
-/// changes it, so a "pair chords do not work" report can be checked
-/// against what the resident actually loaded (a GUI-side toggle the
-/// resident never picked up is invisible without this).
+/// One-line summary of the interception config the resident is
+/// running with. Logged at monitor start and whenever a settings
+/// reload changes it, so a "pair chords / preset jump do not work"
+/// report can be checked against what the resident actually loaded
+/// (a GUI-side toggle the resident never picked up is invisible
+/// without this).
 pub fn chords_summary(cfg: &pair_chord::PairChordConfig) -> String {
     format!(
-        "enabled={} interval_ms={} pairs={} singles={}",
+        "enabled={} jump={} interval_ms={} pairs={} singles={}",
         cfg.enabled,
+        cfg.jump_enabled,
         cfg.interval_ms,
         cfg.pairs.len(),
         cfg.singles.len()
@@ -617,12 +628,13 @@ fn monitor_loop() {
         // Keep the active preset's LED pattern looping (a no-op for
         // the firmware-looped presets 2 and 3).
         led_loop.tick(gesture.preset());
-        // Pair chords (Linux): while enabled, the grabbed pump replaces
-        // the listen-only source. Toggling off shuts the engine down
+        // Sentinel interception (Linux): while either toggle (pair
+        // mode, preset jump) is on, the grabbed pump replaces the
+        // listen-only source. Toggling both off shuts the engine down
         // cleanly and releases the grab.
         #[cfg(target_os = "linux")]
         {
-            if chord_cfg.enabled && chord_pump.is_none() {
+            if chord_cfg.intercept_active() && chord_pump.is_none() {
                 chord_pump = ChordPump::open(
                     chord_cfg.clone(),
                     push_code,
@@ -632,7 +644,7 @@ fn monitor_loop() {
                     source = None;
                 }
             }
-            if !chord_cfg.enabled && chord_pump.is_some() {
+            if !chord_cfg.intercept_active() && chord_pump.is_some() {
                 if let Some(mut pump) = chord_pump.take() {
                     pump.shutdown();
                 }
@@ -640,9 +652,11 @@ fn monitor_loop() {
             }
         }
         #[cfg(target_os = "macos")]
-        if chord_cfg.enabled && !chord_mac_warned {
+        if chord_cfg.intercept_active() && !chord_mac_warned {
             chord_mac_warned = true;
-            state::log_line("pair chords are not supported on macOS yet; ignoring the toggle");
+            state::log_line(
+                "pair chords / preset jump are not supported on macOS yet; ignoring the toggles",
+            );
         }
         let pump_active = {
             #[cfg(target_os = "linux")]
@@ -690,7 +704,7 @@ fn monitor_loop() {
             #[cfg(target_os = "linux")]
             if let Some(mut pump) = chord_pump.take() {
                 pump.shutdown();
-                if chord_cfg.enabled {
+                if chord_cfg.intercept_active() {
                     chord_pump = ChordPump::open(
                         chord_cfg.clone(),
                         push_code,
@@ -1077,9 +1091,10 @@ mod tests {
         let mut cfg = pair_chord::PairChordConfig::default();
         assert_eq!(
             chords_summary(&cfg),
-            "enabled=false interval_ms=100 pairs=0 singles=0"
+            "enabled=false jump=false interval_ms=100 pairs=0 singles=0"
         );
         cfg.enabled = true;
+        cfg.jump_enabled = true;
         cfg.interval_ms = 150;
         cfg.pairs
             .insert((1, 2), pair_chord::Combo { mods: 1, usage: 6 });
@@ -1089,7 +1104,7 @@ mod tests {
             .insert(2, pair_chord::Combo { mods: 0, usage: 5 });
         assert_eq!(
             chords_summary(&cfg),
-            "enabled=true interval_ms=150 pairs=1 singles=2"
+            "enabled=true jump=true interval_ms=150 pairs=1 singles=2"
         );
     }
 

@@ -527,11 +527,12 @@ fn mac_hid_input(tx: Sender<InputEvent>) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
-// Pair-chord interception (see `pair_chord.rs`). While pair mode is on,
-// the resident needs to *swallow* the T1's sentinel keys, which the
-// listen-only sources above cannot do: Linux grabs the T1 and re-emits
-// everything through a uinput virtual device; Windows uses a low-level
-// keyboard hook plus SendInput. macOS has no pair-chord path yet.
+// Sentinel interception (see `pair_chord.rs`). While pair mode or the
+// preset-jump toggle is on, the resident needs to *swallow* the T1's
+// sentinel keys, which the listen-only sources above cannot do: Linux
+// grabs the T1 and re-emits everything through a uinput virtual
+// device; Windows uses a low-level keyboard hook plus SendInput.
+// macOS has no interception path yet.
 // The same interception is what makes hold-the-knob + KEY1..KEY3
 // preset jumps possible: a sentinel is the only event the resident
 // can attribute to a physical key, so a sentinel press that starts
@@ -688,9 +689,10 @@ impl Drop for GrabbedT1 {
     }
 }
 
-/// Hand the newest pair-chord config to the Windows hook thread,
-/// starting it on first use. While the config is disabled (or no config
-/// was ever set) the hook passes every key through untouched.
+/// Hand the newest interception config (pair chords and/or the preset
+/// jump) to the Windows hook thread, starting it on first use. While
+/// interception is inactive (or no config was ever set) the hook passes
+/// every key through untouched.
 #[cfg(windows)]
 pub fn pair_chord_set_config(cfg: crate::pair_chord::PairChordConfig) {
     let generation = PAIR_CFG_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
@@ -783,7 +785,7 @@ impl PairHookState {
         self.sentinel_down = [false; 7];
         self.jumped_down = [false; 7];
         let summary = crate::resident::chords_summary(&cfg);
-        self.engine = if cfg.enabled {
+        self.engine = if cfg.intercept_active() {
             Some(crate::pair_chord::PairChordEngine::new(cfg))
         } else {
             None
@@ -978,6 +980,16 @@ unsafe extern "system" fn pair_ll_keyboard(
                     let actions = state.feed_down(keynum as u8, now);
                     state.execute(actions);
                     return true;
+                }
+                if !state
+                    .engine
+                    .as_ref()
+                    .is_some_and(|e| e.config().intercepts(keynum as u8))
+                {
+                    // Not intercepted (a jump-only key with no recorded
+                    // single): pass the sentinel through unchanged
+                    // rather than swallow a press we cannot replay.
+                    return false;
                 }
                 if !(state.lctrl && state.lshift) {
                     return false;

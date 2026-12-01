@@ -349,6 +349,11 @@ pub struct WritePlan {
 }
 
 pub fn write_plan(settings: &Settings, knob_key_mode: bool, chords_enabled: bool) -> WritePlan {
+    // The preset jump arms KEY1..KEY3 with sentinels of its own, so a
+    // media/mouse write to them would break the jump exactly like a
+    // pair participant's sentinel; they are held back under the same
+    // reason.
+    let jump_enabled = crate::pair_chord::jump_enabled(settings);
     let mut plan = WritePlan::default();
     for (layer, key, assignment) in recorded(settings) {
         if (13..=18).contains(&key) && !knob_key_mode {
@@ -356,8 +361,7 @@ pub fn write_plan(settings: &Settings, knob_key_mode: bool, chords_enabled: bool
                 .push((layer, key, SkipReason::KnobNeedsKeyMode));
             continue;
         }
-        if chords_enabled
-            && (1..=6).contains(&key)
+        if ((chords_enabled && (1..=6).contains(&key)) || (jump_enabled && (1..=3).contains(&key)))
             && !matches!(assignment, ButtonAssignment::Key { .. })
         {
             plan.skipped
@@ -566,6 +570,18 @@ mod tests {
         // Pair mode: the media entry on KEY3 is held back, key
         // entries still go through the burn path.
         let plan = write_plan(&settings, true, true);
+        assert_eq!(plan.writes.len(), 4);
+        assert_eq!(plan.skipped, vec![(1, 3, SkipReason::PairModeKeysOnly)]);
+    }
+
+    #[test]
+    fn write_plan_holds_back_media_on_jump_keys() {
+        // Preset jump on (pair mode off): the media entry on KEY3 is
+        // held back because KEY3 carries a jump sentinel, while the
+        // key entries on KEY1/KEY2 still go through the burn path.
+        let mut settings = sample_settings();
+        crate::pair_chord::set_jump_enabled(&mut settings, true);
+        let plan = write_plan(&settings, true, false);
         assert_eq!(plan.writes.len(), 4);
         assert_eq!(plan.skipped, vec![(1, 3, SkipReason::PairModeKeysOnly)]);
     }

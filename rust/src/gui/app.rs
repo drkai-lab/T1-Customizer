@@ -532,10 +532,11 @@ impl App {
         }
     }
 
-    /// Burn a key's pair-mode sentinel. The result is returned and
-    /// checked by callers: a failed burn leaves the plain single on
-    /// the device, so reporting success anyway would tell the user
-    /// pair mode is armed when nothing on the device changed.
+    /// Burn a key's sentinel (shared by pair mode and the preset
+    /// jump). The result is returned and checked by callers: a failed
+    /// burn leaves the plain single on the device, so reporting
+    /// success anyway would tell the user the mode is armed when
+    /// nothing on the device changed.
     fn burn_sentinel(&mut self, key: u8) -> bool {
         let sentinel = pair_chord::sentinel_combo(key);
         self.device.write_key(
@@ -548,8 +549,10 @@ impl App {
 
     /// The master pair-mode toggle. Turning on burns sentinels (current
     /// preset only) for participating keys whose single is stored;
-    /// turning off burns the stored singles back. Without a connected
-    /// device the burn cannot happen and the toast says so plainly.
+    /// turning off burns the stored singles back — except keys the
+    /// preset jump still needs, which keep their sentinels. Without a
+    /// connected device the burn cannot happen and the toast says so
+    /// plainly.
     fn set_chords_enabled(&mut self, on: bool) {
         pair_chord::set_enabled(&mut self.settings, on);
         self.save();
@@ -595,6 +598,13 @@ impl App {
             let mut pending = false;
             let mut burn_failed = false;
             for key in 1..=6u8 {
+                // A key the preset jump still needs keeps its
+                // sentinel: restoring its single here would disarm
+                // the jump (the cfg already has pair mode off, so
+                // `needs_sentinel` is exactly the jump's claim).
+                if cfg.needs_sentinel(key) {
+                    continue;
+                }
                 if let Some(single) = cfg.single(key) {
                     if self.device.is_open() {
                         if !self.burn_raw_single(key, single) {
@@ -618,6 +628,84 @@ impl App {
         }
     }
 
+    /// The preset-jump toggle. Turning on burns sentinels (current
+    /// preset only) for KEY1..KEY3 whose single is stored — the same
+    /// sentinels pair participants carry, so a key that is both a
+    /// pair participant and a jump key is burned once, with one
+    /// sentinel. Turning off burns the stored singles back, except
+    /// for keys pair mode still needs as participants. Without a
+    /// connected device the burn cannot happen and the toast says so
+    /// plainly.
+    fn set_preset_jump_enabled(&mut self, on: bool) {
+        pair_chord::set_jump_enabled(&mut self.settings, on);
+        self.save();
+        let cfg = pair_chord::PairChordConfig::from_settings(&self.settings);
+        if on {
+            let mut missing = Vec::new();
+            let mut pending = false;
+            let mut burn_failed = false;
+            for key in 1..=3u8 {
+                match cfg.single(key) {
+                    Some(_) => {
+                        if self.device.is_open() {
+                            if !self.burn_sentinel(key) {
+                                burn_failed = true;
+                            }
+                        } else {
+                            pending = true;
+                        }
+                    }
+                    None => missing.push(key),
+                }
+            }
+            if burn_failed {
+                let line = self.ng_line();
+                self.note_result(line, false);
+            } else if !missing.is_empty() {
+                let names = missing
+                    .iter()
+                    .map(|k| format!("KEY{k}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.toast = self.t("chords_single_first").replace("{keys}", &names);
+            } else if pending {
+                self.toast = self.t("chords_burn_pending").to_string();
+            } else {
+                self.toast = self.t("preset_jump_on_done").to_string();
+            }
+        } else {
+            let mut pending = false;
+            let mut burn_failed = false;
+            for key in 1..=3u8 {
+                // A key pair mode still needs as a participant keeps
+                // its sentinel (the cfg already has the jump off, so
+                // `needs_sentinel` is exactly pair mode's claim).
+                if cfg.needs_sentinel(key) {
+                    continue;
+                }
+                if let Some(single) = cfg.single(key) {
+                    if self.device.is_open() {
+                        if !self.burn_raw_single(key, single) {
+                            burn_failed = true;
+                        }
+                    } else {
+                        pending = true;
+                    }
+                }
+            }
+            if burn_failed {
+                let line = self.ng_line();
+                self.note_result(line, false);
+            } else {
+                self.toast = if pending {
+                    self.t("chords_restore_pending").to_string()
+                } else {
+                    self.t("preset_jump_off_done").to_string()
+                };
+            }
+        }
+    }
+
     fn burn_raw_single(&mut self, key: u8, single: pair_chord::Combo) -> bool {
         if single.usage != 0 {
             self.device
@@ -627,25 +715,31 @@ impl App {
         }
     }
 
-    /// Write a key combo, honouring pair mode. A successful KEY1..KEY6
-    /// write ALWAYS stores the real combo in `chords.singles` — with
-    /// pair mode on or off — because turning the mode on and assigning
-    /// a pair both rely on that record to burn the key's sentinel
-    /// (`docs/chord-keys.md` step 1 promises an ordinary write records
-    /// the single; this used to record only while the mode was on, so
-    /// a pair assigned after ordinary writes burned no sentinels at
-    /// all and the device kept firing the plain singles). While pair
-    /// mode is on, a participating key gets its sentinel burned
-    /// instead of the real combo. A multi-group combo cannot be a
-    /// pair-mode single: refused while the mode is on, and while off
-    /// it clears the stored single (the device content no longer
-    /// matches any single the resident could replay).
+    /// Write a key combo, honouring pair mode and the preset jump. A
+    /// successful KEY1..KEY6 write ALWAYS stores the real combo in
+    /// `chords.singles` — with the modes on or off — because turning
+    /// a mode on and assigning a pair both rely on that record to
+    /// burn the key's sentinel (`docs/chord-keys.md` step 1 promises
+    /// an ordinary write records the single; this used to record only
+    /// while the mode was on, so a pair assigned after ordinary
+    /// writes burned no sentinels at all and the device kept firing
+    /// the plain singles). While interception is on, a key that needs
+    /// a sentinel (`PairChordConfig::needs_sentinel`: a pair
+    /// participant, or KEY1..KEY3 while the jump toggle is on) gets
+    /// its sentinel burned instead of the real combo — except an
+    /// explicit clear, which always burns the raw empty assignment
+    /// (a cleared key must go silent, sentinel included). A
+    /// multi-group combo cannot be an intercepted single: refused
+    /// while either mode is on, and while both are off it clears the
+    /// stored single (the device content no longer matches any single
+    /// the resident could replay).
     fn burn_key(&mut self, key: u8, groups: &[(u8, u8)], lone: u8) -> bool {
         if !(1..=6).contains(&key) {
             return self.device.write_key(key, self.layer, groups, lone);
         }
         let parsed = single_for_write(groups, lone);
-        if !pair_chord::chords_enabled(&self.settings) {
+        let cfg = pair_chord::PairChordConfig::from_settings(&self.settings);
+        if !cfg.intercept_active() {
             let ok = self.device.write_key(key, self.layer, groups, lone);
             if ok {
                 pair_chord::set_single(&mut self.settings, key, parsed.flatten());
@@ -657,8 +751,13 @@ impl App {
             self.toast = self.t("chords_single_only").to_string();
             return false;
         };
-        let cfg = pair_chord::PairChordConfig::from_settings(&self.settings);
-        let ok = if cfg.participates(key) {
+        // An explicit clear (no combo at all: the disable-key write)
+        // burns the raw empty assignment even for a sentinel key, so
+        // the key stops sending anything — leaving the sentinel on a
+        // cleared key would spray Ctrl+Shift+F1..F6 at the OS, since
+        // with no recorded single there is nothing to replay. The key
+        // is re-armed (sentinel burned again) by its next real write.
+        let ok = if cfg.needs_sentinel(key) && single.is_some() {
             let sentinel = pair_chord::sentinel_combo(key);
             self.device.write_key(
                 key,
@@ -810,12 +909,16 @@ impl App {
     }
 
     fn write_named(&mut self, table: &[(&str, &str)], media: bool) {
-        if pair_chord::chords_enabled(&self.settings)
-            && self.selected.is_some_and(|key| (1..=6).contains(&key))
-        {
+        let cfg = pair_chord::PairChordConfig::from_settings(&self.settings);
+        if self.selected.is_some_and(|key| {
+            (pair_chord::chords_enabled(&self.settings) && (1..=6).contains(&key))
+                || cfg.needs_sentinel(key)
+        }) {
             // A media/mouse burn would replace the sentinel and break
-            // pair detection for that key (and fire immediately, which
-            // is exactly the mis-input pair mode exists to prevent).
+            // pair detection / the preset jump for that key (and fire
+            // immediately, which is exactly the mis-input pair mode
+            // exists to prevent). Pair mode refuses KEY1..KEY6 as a
+            // whole, as it always has; the jump adds KEY1..KEY3.
             self.toast = self.t("chords_keys_only").to_string();
             return;
         }
@@ -844,9 +947,9 @@ impl App {
         if ok && (1..=6).contains(&key) {
             // The key no longer carries a key combo, so a stored
             // pair-mode single for it would be stale: the resident
-            // would replay a combo the device no longer holds. (While
-            // pair mode is on this write is refused above, so this
-            // only runs with the mode off.)
+            // would replay a combo the device no longer holds. (For a
+            // key carrying a sentinel this write is refused above, so
+            // this only runs for keys the resident does not replay.)
             pair_chord::set_single(&mut self.settings, key, None);
             self.save();
         }
@@ -968,10 +1071,13 @@ impl App {
             self.toast = self.t("need_device").to_string();
             return;
         }
-        if pair_chord::chords_enabled(&self.settings)
-            && (1..=6).contains(&undo.key)
+        let cfg = pair_chord::PairChordConfig::from_settings(&self.settings);
+        if ((pair_chord::chords_enabled(&self.settings) && (1..=6).contains(&undo.key))
+            || cfg.needs_sentinel(undo.key))
             && !matches!(undo.snap.written, Written::Keys { .. })
         {
+            // Writing a media/mouse action back would replace the
+            // key's sentinel (same guard as `write_named`).
             self.toast = self.t("chords_keys_only").to_string();
             return;
         }
@@ -1901,6 +2007,22 @@ impl App {
             }
         });
         ui.label(self.t("dial_press_note"));
+        ui.separator();
+        ui.label(self.t("preset_jump_label"));
+        let jump_on = pair_chord::jump_enabled(&self.settings);
+        ui.horizontal(|ui| {
+            if ui.selectable_label(jump_on, self.t("chords_on")).clicked() && !jump_on {
+                self.set_preset_jump_enabled(true);
+            }
+            if ui
+                .selectable_label(!jump_on, self.t("chords_off"))
+                .clicked()
+                && jump_on
+            {
+                self.set_preset_jump_enabled(false);
+            }
+        });
+        ui.label(self.t("preset_jump_note"));
         ui.label(self.t("dial_preset_note"));
         ui.separator();
         let current = crate::resident::dial_modes(&self.settings);

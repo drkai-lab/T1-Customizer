@@ -167,16 +167,16 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         }
         "chords_single_only" => {
             if ja {
-                "ペア押しモード中、KEY1〜KEY6 に書けるのは単一の組み合わせだけです"
+                "ペア押し／プリセットジャンプの使用中、KEY1〜KEY6 に書けるのは単一の組み合わせだけです"
             } else {
-                "In pair mode, KEY1-KEY6 accept a single combo only"
+                "While pair mode or preset jump is on, KEY1-KEY6 accept a single combo only"
             }
         }
         "chords_keys_only" => {
             if ja {
-                "ペア押しモード中、KEY1〜KEY6 にはメディア／マウスを書けません"
+                "ペア押し／プリセットジャンプの使用中、対象キーにはメディア／マウスを書けません"
             } else {
-                "In pair mode, KEY1-KEY6 cannot take media/mouse actions"
+                "While pair mode or preset jump is on, these keys cannot take media/mouse actions"
             }
         }
         "chords_on_done" => {
@@ -693,9 +693,37 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         }
         "dial_preset_note" => {
             if ja {
-                "音量モード切り替えのときは、ノブを押したまま左右に回すとプリセット（レイヤー）が切り替わります（常駐モニタが必要です）。LEDはプリセットごとに効果が変わり、そのプリセットの間ずっとループします（1=点滅ループ、2=カラーサイクル、3=呼吸。本体に色を指定する機能はないため色そのものは変えられません）。キー割り当てモードでは使えません。ペア押しモードがオンでKEY1〜KEY3に目印が焼かれている間は、ノブを押したままKEY1〜KEY3を押しても、その番号のプリセットへ直接切り替わります"
+                "音量モード切り替えのときは、ノブを押したまま左右に回すとプリセット（レイヤー）が切り替わります（常駐モニタが必要です）。LEDはプリセットごとに効果が変わり、そのプリセットの間ずっとループします（1=点滅ループ、2=カラーサイクル、3=呼吸。本体に色を指定する機能はないため色そのものは変えられません）。キー割り当てモードでは使えません。KEY1〜KEY3に目印が焼かれている間（上のプリセットジャンプがオン、またはペア押しモードでペアに参加している間）は、ノブを押したままKEY1〜KEY3を押しても、その番号のプリセットへ直接切り替わります"
             } else {
-                "In volume mode switch mode, hold the knob pressed and twist left/right to switch the preset (layer); the resident monitor must be running. The LED pattern changes per preset and keeps looping while that preset is active (1 = blinking loop, 2 = colour cycle, 3 = breathing — the device has no way to set a colour, so colours themselves cannot change). Not available in key assignment mode. While pair mode is on and KEY1–KEY3 carry sentinels, holding the knob and pressing KEY1–KEY3 also jumps straight to that preset."
+                "In volume mode switch mode, hold the knob pressed and twist left/right to switch the preset (layer); the resident monitor must be running. The LED pattern changes per preset and keeps looping while that preset is active (1 = blinking loop, 2 = colour cycle, 3 = breathing — the device has no way to set a colour, so colours themselves cannot change). Not available in key assignment mode. While KEY1–KEY3 carry sentinels (the preset jump above is on, or pair mode is on with those keys in a pair), holding the knob and pressing KEY1–KEY3 also jumps straight to that preset."
+            }
+        }
+        "preset_jump_label" => {
+            if ja {
+                "ノブ長押し＋KEY1〜KEY3でプリセット切り替え"
+            } else {
+                "Hold knob + KEY1–KEY3 preset jump"
+            }
+        }
+        "preset_jump_note" => {
+            if ja {
+                "オンの間、KEY1〜KEY3には目印（Ctrl+Shift+F1〜F3）が焼かれ、単押しは判定間隔（既定100ms）ぶん最大で遅れます。ノブを押したままKEY1〜KEY3を押すと、その番号のプリセットへ直接切り替わります。キー割り当てモードでは使えません。macOSでは未対応です。"
+            } else {
+                "While on, KEY1–KEY3 carry sentinels (Ctrl+Shift+F1–F3) and a single press can be delayed by up to the decision interval (default 100 ms). Hold the knob and press KEY1–KEY3 to jump straight to that preset. Not available in key assignment mode, or on macOS."
+            }
+        }
+        "preset_jump_on_done" => {
+            if ja {
+                "プリセットジャンプをオンにしました"
+            } else {
+                "Preset jump is on"
+            }
+        }
+        "preset_jump_off_done" => {
+            if ja {
+                "プリセットジャンプをオフにし、単押しを書き戻しました"
+            } else {
+                "Preset jump is off; singles written back"
             }
         }
         "reconnect" => {

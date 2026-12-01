@@ -10,10 +10,13 @@
 //! A second gesture feeds the same tracker: while the knob is held,
 //! a KEY1..KEY3 press jumps straight to that preset (`key_jump`).
 //! The tracker is source-agnostic about how the resident recognised
-//! the physical key — in practice only the pair-chord interception
-//! can, because the T1 sends nothing but its burned combos, so a
-//! physical key is identifiable (and its output suppressible) only
-//! while it carries a pair sentinel. See docs/preset-gesture.md.
+//! the physical key — in practice only the sentinel interception
+//! (shared with pair chords) can, because the T1 sends nothing but
+//! its burned combos, so a physical key is identifiable (and its
+//! output suppressible) only while it carries a sentinel. KEY1..KEY3
+//! carry one while pair mode has them in a pair, or while the
+//! dedicated preset-jump toggle (`preset_jump.enabled`) is on. See
+//! docs/preset-gesture.md.
 //!
 //! Why LED *effects* and not the colours this feature was requested
 //! with (preset 1 red, 2 blue, 3 green): the vendor protocol has no
