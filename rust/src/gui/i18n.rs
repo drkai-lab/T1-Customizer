@@ -315,9 +315,9 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         }
         "layer_hint" => {
             if ja {
-                "T1キーボード本体に保存できるキー割り当てのセット（1～3）。表情はプリセット 1 に書き込む"
+                "T1キーボード本体に保存できるキー割り当てのセット（1～3）"
             } else {
-                "A set of key assignments stored on the T1 Keyboard (1–3). Expressions are written to preset 1."
+                "A set of key assignments stored on the T1 Keyboard (1–3)."
             }
         }
         "selected" => {

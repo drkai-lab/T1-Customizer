@@ -171,13 +171,6 @@ pub const PHYS_KEYS: &[(&str, u8)] = &[
     ("K2-R", 18),
 ];
 
-pub const DIAL_MODES: &[(&str, &str, &str)] = &[
-    ("mic", "Mic volume", "マイク音量"),
-    ("headphone", "Headphone volume", "イヤーマフ音量"),
-    ("user", "Selected user voice", "選択中ユーザーの声"),
-    ("expressions", "Expressions", "表情"),
-];
-
 /// Physical keyboard layout the key labels follow. `USAGE_KEYS` holds
 /// the US (ANSI) labels; `JIS_LABELS` overrides the usages whose
 /// unshifted character differs on a Japanese (JIS) keyboard.

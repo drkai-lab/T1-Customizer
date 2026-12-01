@@ -72,9 +72,7 @@ fn window(key: &str) -> Option<&'static str> {
         "kb_layout_us" => "영어 (US)",
         "layer" => "프리셋",
         "gray_keys" => "이 키는 선택할 수 없습니다",
-        "layer_hint" => {
-            "T1 키보드 본체에 저장할 수 있는 키 할당 세트(1~3). 표정은 프리셋 1에 씁니다"
-        }
+        "layer_hint" => "T1 키보드 본체에 저장할 수 있는 키 할당 세트(1~3)",
         "selected" => "선택된 키",
         "current" => "현재 할당 내용(이 도구가 쓴 기록)",
         "no_key" => "없음",
