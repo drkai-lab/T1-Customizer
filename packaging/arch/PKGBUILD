@@ -1,6 +1,6 @@
 # Maintainer: AppWizz Kai
 pkgname=t1-customizer
-pkgver=1.0.6
+pkgver=1.0.7
 pkgrel=1
 pkgdesc="Free configuration tool for the T1 mini keyboard (VID 1189 / PID 8890)"
 arch=('x86_64')
