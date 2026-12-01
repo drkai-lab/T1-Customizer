@@ -30,22 +30,18 @@
 //! 2 = colour-cycle chase across all LEDs, 3 = pulse/breathing
 //! frozen on the cycle's current colour. Arbitrary or per-key RGB
 //! would require custom firmware. So each preset gets a distinct
-//! effect instead of a colour: preset N → effect N (1 steady,
-//! 2 colour-cycle chase, 3 breathing).
+//! effect instead of a colour.
 //!
-//! Looping: the user wants the three presets told apart at a glance
-//! for as long as one is active, so no pattern may settle. The LED
-//! report carries only the mode byte — there is no duration or
-//! repeat-count field anywhere in the protocol — so what an effect
-//! does once set is entirely up to the firmware. Effects 2 (chase)
-//! and 3 (breathing) are cyclic animations by definition and run
-//! continuously while set; the resident only has to apply them,
-//! which it does at startup and on every switch. Effect 1 is steady
-//! — static — so preset 1 gets a host-driven blink loop instead:
-//! the resident toggles the *runtime* mode between 1 (on) and 0
-//! (off) once a second (see `led_loop_mode`), using the save-free
-//! `led_set_steps` sequence so the flash is not programmed on every
-//! toggle. The stored per-layer mode stays 1.
+//! Which effect belongs to which preset is the user's pick, in the
+//! app's own LED names: preset 1 = Static (the steady effect,
+//! mode 1), preset 2 = Breathing (mode 3), preset 3 = Wave (mode 2 —
+//! the firmware's colour-cycle chase, which the app's LED naming
+//! has always called "Wave"). All three are plain firmware effects:
+//! the resident applies the active preset's effect at startup and
+//! on every switch, and the firmware runs it from there (breathing
+//! and the chase are cyclic by definition; static is steady). There
+//! is no host-driven LED animation anymore — the earlier preset-1
+//! blink loop was removed when preset 1 became plain Static.
 
 use serde_json::Value;
 
@@ -64,49 +60,27 @@ pub fn active_preset(settings: &Settings) -> u8 {
         .clamp(1, i64::from(PRESET_COUNT)) as u8
 }
 
-/// LED effect mode written for a preset: preset N → firmware effect
-/// N. See the module docs for why these are effects, not the
-/// requested red/blue/green.
+/// LED effect mode written for a preset, in the app's LED names:
+/// preset 1 = Static (firmware steady, mode 1), preset 2 =
+/// Breathing (mode 3), preset 3 = Wave (the firmware's colour-cycle
+/// chase, mode 2). See the module docs for why these are effects,
+/// not the requested red/blue/green.
 pub fn preset_led_mode(preset: u8) -> u8 {
-    preset.clamp(1, PRESET_COUNT)
+    match preset.clamp(1, PRESET_COUNT) {
+        2 => 3,
+        3 => 2,
+        _ => 1,
+    }
 }
 
-/// Short name of a preset's LED pattern, for logs. Preset 1's name
-/// describes what the user sees — the host-driven blink loop — not
-/// the steady firmware effect it is built from.
+/// Short name of a preset's LED pattern, for logs, in the same
+/// names the mapping above uses.
 pub fn preset_led_effect(preset: u8) -> &'static str {
-    match preset_led_mode(preset) {
-        1 => "blink loop",
-        2 => "colour-cycle chase",
-        _ => "breathing",
+    match preset.clamp(1, PRESET_COUNT) {
+        2 => "breathing",
+        3 => "wave",
+        _ => "static",
     }
-}
-
-/// Half period of the preset-1 blink loop: the LED is on for this
-/// long, then off for this long (a 2 s full cycle, one runtime LED
-/// write per second at most).
-pub const LED_BLINK_HALF_PERIOD_MS: u64 = 1_000;
-
-/// Whether a preset's pattern needs the resident to keep sending
-/// LED frames. Only preset 1: effects 2 and 3 loop inside the
-/// firmware once set, but effect 1 is steady, so its loop is driven
-/// from the host (see the module docs).
-pub fn preset_needs_host_loop(preset: u8) -> bool {
-    preset_led_mode(preset) == 1
-}
-
-/// The runtime LED mode the host loop should have in effect for
-/// `preset`, `elapsed_ms` after the preset became active — or None
-/// when the preset needs no host frames (its firmware effect loops
-/// on its own). For preset 1 this alternates the stored steady
-/// effect (1) with off (0) every `LED_BLINK_HALF_PERIOD_MS`, so the
-/// pattern blinks for as long as the preset stays active.
-pub fn led_loop_mode(preset: u8, elapsed_ms: u64) -> Option<u8> {
-    if !preset_needs_host_loop(preset) {
-        return None;
-    }
-    let phase = (elapsed_ms / LED_BLINK_HALF_PERIOD_MS) % 2;
-    Some(if phase == 0 { 1 } else { 0 })
 }
 
 /// Outcome of releasing the knob.
@@ -359,46 +333,20 @@ mod tests {
     }
 
     #[test]
-    fn preset_led_modes_are_the_firmware_effects() {
-        assert_eq!(preset_led_mode(1), 1);
-        assert_eq!(preset_led_mode(2), 2);
-        assert_eq!(preset_led_mode(3), 3);
-        assert_eq!(preset_led_effect(1), "blink loop");
-        assert_eq!(preset_led_effect(2), "colour-cycle chase");
-        assert_eq!(preset_led_effect(3), "breathing");
-    }
-
-    #[test]
-    fn only_preset_1_needs_a_host_loop() {
-        assert!(preset_needs_host_loop(1));
-        assert!(!preset_needs_host_loop(2), "chase loops in firmware");
-        assert!(!preset_needs_host_loop(3), "breathing loops in firmware");
-        // Out-of-range presets clamp exactly like preset_led_mode.
-        assert!(preset_needs_host_loop(0));
-        assert!(!preset_needs_host_loop(9));
-    }
-
-    #[test]
-    fn firmware_looped_presets_need_no_host_frames() {
-        for preset in [2, 3] {
-            for elapsed in [0, 999, 1_000, 60_000, u64::MAX] {
-                assert_eq!(led_loop_mode(preset, elapsed), None);
-            }
-        }
-    }
-
-    #[test]
-    fn preset_1_blinks_on_then_off_once_a_second() {
-        let half = LED_BLINK_HALF_PERIOD_MS;
-        assert_eq!(half, 1_000);
-        assert_eq!(led_loop_mode(1, 0), Some(1), "starts on");
-        assert_eq!(led_loop_mode(1, half - 1), Some(1));
-        assert_eq!(led_loop_mode(1, half), Some(0), "off after 1 s");
-        assert_eq!(led_loop_mode(1, 2 * half - 1), Some(0));
-        assert_eq!(led_loop_mode(1, 2 * half), Some(1), "on again");
-        assert_eq!(led_loop_mode(1, 3 * half), Some(0));
-        // The alternation never settles, however long it runs.
-        assert_eq!(led_loop_mode(1, 86_400_000), Some(1));
-        assert_eq!(led_loop_mode(1, 86_401_000), Some(0));
+    fn preset_led_modes_follow_the_static_breathing_wave_mapping() {
+        // The user's mapping, in the app's LED names: preset 1 =
+        // Static (firmware steady), 2 = Breathing, 3 = Wave (the
+        // firmware's colour-cycle chase).
+        assert_eq!(preset_led_mode(1), 1, "Static is the steady effect");
+        assert_eq!(preset_led_mode(2), 3, "Breathing is mode 3");
+        assert_eq!(preset_led_mode(3), 2, "Wave is the chase, mode 2");
+        assert_eq!(preset_led_effect(1), "static");
+        assert_eq!(preset_led_effect(2), "breathing");
+        assert_eq!(preset_led_effect(3), "wave");
+        // Out-of-range presets clamp to the ends, like the gesture.
+        assert_eq!(preset_led_mode(0), 1);
+        assert_eq!(preset_led_mode(9), 2);
+        assert_eq!(preset_led_effect(0), "static");
+        assert_eq!(preset_led_effect(9), "wave");
     }
 }

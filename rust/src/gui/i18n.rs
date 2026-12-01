@@ -270,7 +270,6 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
                 "Mouse"
             }
         }
-        "page_led" => "LED",
         "page_dial" => {
             if ja {
                 "ダイヤル"
@@ -693,9 +692,9 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         }
         "dial_preset_note" => {
             if ja {
-                "音量モード切り替えのときは、ノブを押したまま左右に回すとプリセット（レイヤー）が切り替わります（常駐モニタが必要です）。LEDはプリセットごとに効果が変わり、そのプリセットの間ずっとループします（1=点滅ループ、2=カラーサイクル、3=呼吸。本体に色を指定する機能はないため色そのものは変えられません）。キー割り当てモードでは使えません。KEY1〜KEY3に目印が焼かれている間（上のプリセットジャンプがオン、またはペア押しモードでペアに参加している間）は、ノブを押したままKEY1〜KEY3を押しても、その番号のプリセットへ直接切り替わります"
+                "音量モード切り替えのときは、ノブを押したまま左右に回すとプリセット（レイヤー）が切り替わります（常駐モニタが必要です）。LEDの効果はプリセットごとに決まっています（1=静止、2=呼吸、3=ウェーブ。本体に色を指定する機能はないため色そのものは変えられません）。キー割り当てモードでは使えません。KEY1〜KEY3に目印が焼かれている間（上のプリセットジャンプがオン、またはペア押しモードでペアに参加している間）は、ノブを押したままKEY1〜KEY3を押しても、その番号のプリセットへ直接切り替わります"
             } else {
-                "In volume mode switch mode, hold the knob pressed and twist left/right to switch the preset (layer); the resident monitor must be running. The LED pattern changes per preset and keeps looping while that preset is active (1 = blinking loop, 2 = colour cycle, 3 = breathing — the device has no way to set a colour, so colours themselves cannot change). Not available in key assignment mode. While KEY1–KEY3 carry sentinels (the preset jump above is on, or pair mode is on with those keys in a pair), holding the knob and pressing KEY1–KEY3 also jumps straight to that preset."
+                "In volume mode switch mode, hold the knob pressed and twist left/right to switch the preset (layer); the resident monitor must be running. Each preset has its own LED effect (1 = static, 2 = breathing, 3 = wave — the device has no way to set a colour, so colours themselves cannot change). Not available in key assignment mode. While KEY1–KEY3 carry sentinels (the preset jump above is on, or pair mode is on with those keys in a pair), holding the knob and pressing KEY1–KEY3 also jumps straight to that preset."
             }
         }
         "preset_jump_label" => {
@@ -955,12 +954,11 @@ pub fn lang_button(lang: &str) -> &'static str {
     }
 }
 
-pub fn pages(lang: &str) -> [&'static str; 6] {
+pub fn pages(lang: &str) -> [&'static str; 5] {
     [
         tr(lang, "page_key"),
         tr(lang, "page_media"),
         tr(lang, "page_mouse"),
-        tr(lang, "page_led"),
         tr(lang, "page_dial"),
         tr(lang, "page_about"),
     ]
@@ -1171,7 +1169,7 @@ mod ui_text_tests {
                     assert!(!text.contains("license"), "{lang} {key}: {text}");
                 }
             }
-            assert_eq!(pages(lang).len(), 6);
+            assert_eq!(pages(lang).len(), 5);
             for text in [help_text(lang), dial_hint(lang)] {
                 assert!(
                     !text.contains("VRChat") && !text.contains("OSC"),

@@ -141,12 +141,6 @@ pub const MOUSE_ACTIONS: &[(&str, &str)] = &[
     ("alt_wheel_down", "Alt + Wheel Down"),
 ];
 
-pub const LED_MODES: &[(u8, &str)] = &[
-    (0, "Mode 1 (Off/Static)"),
-    (1, "Mode 2 (Breathing)"),
-    (2, "Mode 3 (Wave)"),
-];
-
 /// Keys on the T1 itself (6 keys and a dial). The protocol still has slots 7–12.
 pub const T1_KEY_COUNT: u8 = 6;
 

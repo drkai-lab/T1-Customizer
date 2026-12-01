@@ -1,5 +1,5 @@
 //! egui window. Tabs: Keys (plain keys and modifier combinations on
-//! one page), Media, Mouse, LED, Dial, Help.
+//! one page), Media, Mouse, Dial, Help.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,7 @@ use crate::gui::i18n::{self, tr};
 use crate::keys::{self, AppendStatus, MODIFIERS, PHYS_KEYS, T1_KEY_COUNT};
 use crate::pair_chord;
 use crate::paths;
+use crate::preset_gesture;
 use crate::resident;
 use crate::settings::{self, Settings};
 use crate::state;
@@ -121,7 +122,10 @@ struct App {
     key_sel: Option<usize>,
     media_sel: Option<usize>,
     mouse_sel: Option<usize>,
-    led_sel: u8,
+    /// Last settings-file mtime this window has accounted for; the
+    /// preset-follow poll (`follow_external_preset`) compares the
+    /// file's mtime against it to spot resident-side changes.
+    settings_mtime: u128,
     mod_on: [bool; 8],
     base_label: String,
     groups: Vec<(u8, u8)>,
@@ -191,7 +195,7 @@ impl App {
             key_sel: None,
             media_sel: None,
             mouse_sel: None,
-            led_sel: 0,
+            settings_mtime: settings::settings_mtime(),
             mod_on: [false; 8],
             base_label: String::new(),
             groups: Vec::new(),
@@ -286,6 +290,38 @@ impl App {
 
     fn save(&mut self) {
         let _ = settings::save_settings(&self.settings);
+        // Our own write is not an external change: the preset-follow
+        // poll must not re-read the file (and find nothing new) on
+        // every frame after a save.
+        self.settings_mtime = settings::settings_mtime();
+    }
+
+    /// Follow a preset change made outside this window. The
+    /// resident persists gesture-driven switches (hold-twist,
+    /// hold+KEY1..KEY3) to the shared `layer` setting; when the
+    /// settings file changes and the stored preset differs from the
+    /// one being edited, switch the editing view to it — the same
+    /// state change the header preset buttons make (`self.layer`
+    /// plus the `layer` entry), so the assignment line, the write
+    /// targets and the undo bookkeeping all follow.
+    ///
+    /// Only the `layer` value is adopted; the rest of the in-memory
+    /// settings is left alone, so nothing the GUI holds can be
+    /// clobbered. The poll runs in `logic`, between frames: device
+    /// writes are synchronous inside a frame's event handling, so a
+    /// follow can never land in the middle of a write (an import's
+    /// temporary layer swaps likewise complete within one handler).
+    fn follow_external_preset(&mut self) {
+        let mtime = settings::settings_mtime();
+        if mtime == self.settings_mtime {
+            return;
+        }
+        self.settings_mtime = mtime;
+        let layer = preset_gesture::active_preset(&settings::load_settings());
+        if layer != self.layer {
+            self.layer = layer;
+            self.settings.insert("layer".into(), json!(layer));
+        }
     }
 
     fn remember(&mut self, description: &str) {
@@ -347,7 +383,6 @@ impl App {
                 let (table, media) = named_write_for_page(self.page);
                 self.write_named(table, media);
             }
-            3 => self.write_led(),
             _ => self.toast = self.t("pick_function").to_string(),
         }
     }
@@ -961,20 +996,6 @@ impl App {
         self.finish_key_write(key, label, written, ok);
     }
 
-    fn write_led(&mut self) {
-        if !self.device.is_open() {
-            self.toast = self.t("need_device").to_string();
-            return;
-        }
-        let ok = self.device.write_led(self.layer, self.led_sel);
-        let label = keys::LED_MODES
-            .iter()
-            .find(|(mode, _)| *mode == self.led_sel)
-            .map(|(_, name)| *name)
-            .unwrap_or("");
-        self.note_result(i18n::wrote_line(&self.lang, "LED", label), ok);
-    }
-
     fn disable_key(&mut self) {
         if !self.require_key() {
             return;
@@ -1333,7 +1354,7 @@ impl App {
             ctx.request_repaint();
             return;
         }
-        if self.shot_phase < 6 {
+        if self.shot_phase < 5 {
             self.page = self.shot_phase;
         } else {
             self.tray_note = true;
@@ -1346,7 +1367,7 @@ impl App {
     }
 
     fn store_shot(&mut self, ctx: &egui::Context, image: &egui::ColorImage, phase: usize) {
-        let name = if phase >= 6 {
+        let name = if phase >= 5 {
             "tray.png".to_string()
         } else {
             format!("tab-{phase}.png")
@@ -1363,7 +1384,7 @@ impl App {
         if self.shot_dir.is_some() {
             self.shot_phase = phase + 1;
             self.shot_wait = 0;
-            if self.shot_phase > 6 {
+            if self.shot_phase > 5 {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             } else {
@@ -1383,6 +1404,10 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
+        // The window repaints at least every 400 ms (see below), so
+        // a resident-side preset switch shows up here within a frame
+        // or two of the settings file changing.
+        self.follow_external_preset();
         if self.unlocked {
             self.poll_learn();
             self.poll_tray(ctx);
@@ -1475,7 +1500,7 @@ impl App {
                     .on_hover_text(self.t("help_button"))
                     .clicked()
                 {
-                    self.page = 5;
+                    self.page = 4;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.lang_switch(ui);
@@ -1610,8 +1635,7 @@ impl App {
                 0 => self.page_keys(ui),
                 1 => self.page_actions(ui, keys::MEDIA_ACTIONS, true),
                 2 => self.page_actions(ui, keys::MOUSE_ACTIONS, false),
-                3 => self.page_led(ui),
-                4 => self.page_dial(ui),
+                3 => self.page_dial(ui),
                 _ => self.page_help(ui),
             }
             ui.separator();
@@ -1699,18 +1723,6 @@ impl App {
             }
             1 => self.named_offer(keys::MEDIA_ACTIONS, self.media_sel),
             2 => self.named_offer(keys::MOUSE_ACTIONS, self.mouse_sel),
-            3 => {
-                let label = keys::LED_MODES
-                    .iter()
-                    .find(|(mode, _)| *mode == self.led_sel)
-                    .map(|(_, name)| *name)
-                    .unwrap_or("");
-                (
-                    i18n::write_button(&self.lang, "LED", label),
-                    String::new(),
-                    true,
-                )
-            }
             _ => (
                 self.t("download").to_string(),
                 self.t("write_unavailable").to_string(),
@@ -1941,21 +1953,6 @@ impl App {
                 }
             }
         });
-    }
-
-    fn page_led(&mut self, ui: &mut egui::Ui) {
-        for (mode, label) in keys::LED_MODES {
-            let selected = self.led_sel == *mode;
-            let caption = marked(selected, (*label).to_string());
-            let response = ui.selectable_label(selected, caption);
-            if response.clicked() {
-                self.led_sel = *mode;
-            }
-            if response.double_clicked() && self.double_click_write {
-                self.led_sel = *mode;
-                self.write_led();
-            }
-        }
     }
 
     fn show_tray_strip(&self, ui: &mut egui::Ui) {
