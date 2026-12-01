@@ -90,4 +90,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist-deb/t1-customizer_*-amd64.deb
+            dist-deb/t1-customizer_*_amd64.deb
