@@ -74,7 +74,7 @@ t1-keyboard-config --version
 ```
 
 Closing the window leaves the process in the tray
-(Open window / start or stop the resident listener / Quit).
+(Open window / listener status / Quit). The resident listener starts by itself while a feature that needs it is on, and at login; see `docs/auto-monitor.md`.
 
 ### Verify that writes take effect
 

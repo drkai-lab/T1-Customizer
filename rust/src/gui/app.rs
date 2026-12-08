@@ -16,12 +16,11 @@ use crate::edition;
 use crate::gui::fonts;
 use crate::gui::i18n::{self, tr};
 use crate::keys::{self, AppendStatus, MODIFIERS, PHYS_KEYS, T1_KEY_COUNT};
+use crate::monitor_ctl;
 use crate::pair_chord;
 use crate::paths;
 use crate::preset_gesture;
-use crate::resident;
 use crate::settings::{self, Settings};
-use crate::state;
 
 pub fn run_gui() -> i32 {
     let instance = match super::instance::claim(&paths::state_dir()) {
@@ -150,8 +149,11 @@ struct App {
     last_written: HashMap<(u8, u8), KeySnap>,
     tray: Option<tray_icon::TrayIcon>,
     menu_open: tray_icon::menu::MenuItem,
-    menu_toggle: tray_icon::menu::MenuItem,
+    menu_status: tray_icon::menu::MenuItem,
     menu_quit: tray_icon::menu::MenuItem,
+    /// Keeps the resident monitor and its login entry in step with
+    /// the settings (no manual start/stop).
+    monitor: monitor_ctl::Controller,
     instance: super::instance::GuiInstance,
 }
 
@@ -179,7 +181,7 @@ impl App {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
         let capture = std::env::var_os("T1_SHOT_DIR").is_some();
-        let (tray, menu_open, menu_toggle, menu_quit) = build_tray(unlocked || capture, &lang);
+        let (tray, menu_open, menu_status, menu_quit) = build_tray(unlocked || capture, &lang);
         let mut app = Self {
             settings,
             device: T1Device::new(),
@@ -221,14 +223,25 @@ impl App {
             last_written: HashMap::new(),
             tray,
             menu_open,
-            menu_toggle,
+            menu_status,
             menu_quit,
+            // Screenshot runs and tests must not start processes or
+            // touch the login entries.
+            monitor: monitor_ctl::Controller::new(
+                !capture
+                    && std::env::var_os("T1_GUI_SHOT").is_none()
+                    && std::env::var_os("T1_NO_AUTO_MONITOR").is_none(),
+            ),
             instance,
         };
         let ctx = cc.egui_ctx.clone();
         app.instance
             .set_waker(std::sync::Arc::new(move || ctx.request_repaint()));
         app.base_label = tr(&app.lang, "mod_only").to_string();
+        // Bring the monitor in line with the saved settings at startup
+        // (also after an update moved the exe: the login entry is
+        // rewritten with the current path).
+        app.monitor.sync(&app.settings, true);
         if capture {
             app.selected = Some(1);
         }
@@ -294,6 +307,9 @@ impl App {
         // poll must not re-read the file (and find nothing new) on
         // every frame after a save.
         self.settings_mtime = settings::settings_mtime();
+        // A saved change can turn a monitor-backed feature on or off:
+        // start / stop the monitor and the login entry right away.
+        self.monitor.sync(&self.settings, true);
     }
 
     /// Follow a preset change made outside this window. The
@@ -1309,7 +1325,6 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
-                "toggle" => self.toggle_monitor(),
                 "quit" => {
                     self.allow_close = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1317,27 +1332,13 @@ impl App {
                 _ => {}
             }
         }
-        let running = state::monitor_is_running();
-        let label = if running {
-            self.t("tray_stop")
-        } else {
-            self.t("tray_start")
+        let label = match self.monitor.status() {
+            monitor_ctl::Status::Running(_) => self.t("monitor_running"),
+            monitor_ctl::Status::Stopped(_) => self.t("monitor_stopped"),
         };
         self.menu_open.set_text(self.t("tray_open"));
         self.menu_quit.set_text(self.t("tray_quit"));
-        self.menu_toggle.set_text(label);
-    }
-
-    fn toggle_monitor(&mut self) {
-        if state::monitor_is_running() {
-            if resident::stop_monitor_process() {
-                self.toast = self.t("monitor_stopped").to_string();
-            }
-        } else if let Err(err) = resident::start_monitor_process() {
-            self.toast = format!("{} ({err})", self.t("monitor_error"));
-        } else {
-            self.toast = self.t("monitor_running").to_string();
-        }
+        self.menu_status.set_text(label);
     }
 
     fn request_shots(&mut self, ctx: &egui::Context) {
@@ -1412,6 +1413,9 @@ impl eframe::App for App {
         // a resident-side preset switch shows up here within a frame
         // or two of the settings file changing.
         self.follow_external_preset();
+        // Restart a needed monitor that went away (throttled), and keep
+        // the status line fresh.
+        self.monitor.sync(&self.settings, false);
         if self.unlocked {
             self.poll_learn();
             self.poll_tray(ctx);
@@ -1639,7 +1643,14 @@ impl App {
                 0 => self.page_keys(ui),
                 1 => self.page_actions(ui, keys::MEDIA_ACTIONS, true),
                 2 => self.page_actions(ui, keys::MOUSE_ACTIONS, false),
-                3 => self.page_dial(ui),
+                3 => {
+                    // The monitor status can add several lines of
+                    // fix steps; keep the whole page reachable.
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, true])
+                        .max_height((ui.available_height() - 60.0).max(120.0))
+                        .show(ui, |ui| self.page_dial(ui));
+                }
                 _ => self.page_help(ui),
             }
             ui.separator();
@@ -1653,10 +1664,9 @@ impl App {
                 ui.group(|ui| {
                     ui.heading(self.t("tray_title"));
                     ui.label(self.t("tray_open"));
-                    ui.label(if state::monitor_is_running() {
-                        self.t("tray_stop")
-                    } else {
-                        self.t("tray_start")
+                    ui.label(match self.monitor.status() {
+                        monitor_ctl::Status::Running(_) => self.t("monitor_running"),
+                        monitor_ctl::Status::Stopped(_) => self.t("monitor_stopped"),
                     });
                     ui.label(self.t("tray_quit"));
                 });
@@ -1959,12 +1969,58 @@ impl App {
         });
     }
 
-    fn show_tray_strip(&self, ui: &mut egui::Ui) {
-        ui.label(if state::monitor_is_running() {
-            self.t("monitor_running")
-        } else {
-            self.t("monitor_stopped")
-        });
+    fn show_tray_strip(&mut self, ui: &mut egui::Ui) {
+        let text = match self.monitor.status() {
+            monitor_ctl::Status::Running(_) => self.t("monitor_running"),
+            monitor_ctl::Status::Stopped(_) => self.t("monitor_stopped"),
+        };
+        ui.label(text);
+    }
+
+    /// The monitor's status on the Dial page: running or stopped with
+    /// the reason, and for anything that stops a feature, the cause
+    /// and the steps to fix it. There is no start / stop button: the
+    /// monitor follows the settings by itself.
+    fn show_monitor_status(&mut self, ui: &mut egui::Ui) {
+        let status = self.monitor.status();
+        let needs = self.monitor.needs();
+        let log = paths::log_file().display().to_string();
+        let headline = i18n::monitor_headline(&self.lang, &status, needs, &log);
+        ui.label(egui::RichText::new(headline).strong());
+        let faults: Vec<monitor_ctl::Fault> = match &status {
+            monitor_ctl::Status::Running(faults) => faults.clone(),
+            monitor_ctl::Status::Stopped(monitor_ctl::StopReason::Failed(fault)) => {
+                vec![fault.clone()]
+            }
+            monitor_ctl::Status::Stopped(_) => Vec::new(),
+        };
+        for fault in &faults {
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(i18n::monitor_fault_cause(&self.lang, fault, &log))
+                    .color(egui::Color32::from_rgb(0xE0, 0x9A, 0x3A)),
+            );
+            ui.label(format!("{}:", self.t("monitor_fix_label")));
+            // Commands in the text are plain lines the user can
+            // select and copy.
+            ui.add(
+                egui::Label::new(egui::RichText::new(i18n::monitor_fault_fix(
+                    &self.lang, fault, &log,
+                )))
+                .selectable(true),
+            );
+        }
+        if let Some(detail) = self.monitor.autostart_error() {
+            ui.label(
+                self.t("monitor_autostart_error")
+                    .replace("{detail}", detail),
+            );
+        }
+        ui.label(
+            egui::RichText::new(self.t("monitor_auto_note"))
+                .small()
+                .weak(),
+        );
     }
 
     fn refresh_tray_tooltip(&self) {
@@ -1974,6 +2030,8 @@ impl App {
     }
 
     fn page_dial(&mut self, ui: &mut egui::Ui) {
+        self.show_monitor_status(ui);
+        ui.separator();
         ui.label(i18n::dial_hint(&self.lang));
         ui.separator();
         ui.label(self.t("dial_press_label"));
@@ -2068,21 +2126,6 @@ impl App {
                 self.start_learn(false);
             }
         });
-        ui.label(if state::monitor_is_running() {
-            self.t("monitor_running")
-        } else {
-            self.t("monitor_stopped")
-        });
-        if ui
-            .button(if state::monitor_is_running() {
-                self.t("stop_monitor")
-            } else {
-                self.t("start_monitor")
-            })
-            .clicked()
-        {
-            self.toggle_monitor();
-        }
     }
 
     fn page_help(&mut self, ui: &mut egui::Ui) {
@@ -2200,14 +2243,15 @@ fn build_tray(
     // Rust `&str` is Unicode. muda encodes it as UTF-16 on Windows
     // (`OsStr::encode_wide` into `AppendMenuW`), not as the ANSI code page.
     let open = MenuItem::with_id("open", tr(lang, "tray_open"), true, None);
-    let toggle = MenuItem::with_id("toggle", tr(lang, "tray_start"), true, None);
+    // Status only (disabled): the monitor starts and stops by itself.
+    let status = MenuItem::with_id("status", tr(lang, "monitor_stopped"), false, None);
     let quit = MenuItem::with_id("quit", tr(lang, "tray_quit"), true, None);
     if !enabled {
-        return (None, open, toggle, quit);
+        return (None, open, status, quit);
     }
     let menu = Menu::new();
     let icon = load_tray_icon();
-    let tray = if menu.append_items(&[&open, &toggle, &quit]).is_ok() {
+    let tray = if menu.append_items(&[&open, &status, &quit]).is_ok() {
         let mut builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip(edition::PRODUCT_NAME_JA);
@@ -2218,7 +2262,7 @@ fn build_tray(
     } else {
         None
     };
-    (tray, open, toggle, quit)
+    (tray, open, status, quit)
 }
 
 fn icon_file(stem: &str) -> PathBuf {

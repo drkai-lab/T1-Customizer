@@ -6,6 +6,7 @@
 //! files for the remaining fields still load.
 
 pub mod app_presets;
+pub mod autostart;
 pub mod button_config;
 pub mod cli;
 pub mod device;
@@ -14,6 +15,7 @@ pub mod gui;
 pub mod hidparse;
 pub mod input;
 pub mod keys;
+pub mod monitor_ctl;
 pub mod pair_chord;
 pub mod paths;
 pub mod preset_gesture;

@@ -42,8 +42,8 @@ static ACTIVE_SOURCE: OnceLock<String> = OnceLock::new();
 /// `str::encode_utf16`. Both are UTF-16, not the ANSI code page.
 pub const NATIVE_LABELS: &[&str] = &[
     "画面を開く",
-    "待受の開始",
-    "待受の停止",
+    "待受中",
+    "停止中",
     "終了",
     "アバタープロファイルを読み込む",
 ];

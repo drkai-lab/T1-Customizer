@@ -559,37 +559,219 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         }
         "monitor_running" => {
             if ja {
-                "状態: 動作中"
+                "待受中"
             } else {
-                "Status: running"
+                "Listening"
             }
         }
         "monitor_stopped" => {
             if ja {
-                "状態: 停止中"
+                "停止中"
             } else {
-                "Status: stopped"
+                "Stopped"
             }
         }
-        "start_monitor" => {
+        "monitor_line_running" => {
             if ja {
-                "待受を開始"
+                "待受中（使用中の機能: {features}）"
             } else {
-                "Start listening"
+                "Listening (in use: {features})"
             }
         }
-        "stop_monitor" => {
+        "monitor_line_degraded" => {
             if ja {
-                "待受を止める"
+                "待受中（一部の機能が使えません）"
             } else {
-                "Stop listening"
+                "Listening (some features are unavailable)"
             }
         }
-        "monitor_error" => {
+        "monitor_line_off" => {
             if ja {
-                "待受を開始できませんでした"
+                "停止中（必要な機能がオフ）"
             } else {
-                "Listening failed to start"
+                "Stopped (no feature that needs it is on)"
+            }
+        }
+        "monitor_line_starting" => {
+            if ja {
+                "停止中（起動しています）"
+            } else {
+                "Stopped (starting)"
+            }
+        }
+        "monitor_line_failed" => {
+            if ja {
+                "停止中（起動失敗: {cause}）"
+            } else {
+                "Stopped (failed to start: {cause})"
+            }
+        }
+        "monitor_feat_dial" => {
+            if ja {
+                "ダイヤルの音量・プリセット切り替え"
+            } else {
+                "dial volume and preset switching"
+            }
+        }
+        "monitor_feat_jump" => {
+            if ja {
+                "長押し＋KEY1〜3のプリセット切り替え"
+            } else {
+                "hold + KEY1-3 preset jump"
+            }
+        }
+        "monitor_feat_chords" => {
+            if ja {
+                "ペア押し"
+            } else {
+                "pair press"
+            }
+        }
+        "monitor_auto_note" => {
+            if ja {
+                "待受は、必要な機能がオンのあいだ自動で起動し、ログイン時にも起動します。すべてオフにすると自動で止まり、ログイン時の起動も外れます。"
+            } else {
+                "The monitor starts automatically while a feature that needs it is on, and also at login. When all of them are off it stops and the login entry is removed."
+            }
+        }
+        "monitor_autostart_error" => {
+            if ja {
+                "ログイン時の自動起動を設定できませんでした: {detail}"
+            } else {
+                "Could not set up start at login: {detail}"
+            }
+        }
+        "monitor_fix_label" => {
+            if ja {
+                "対処"
+            } else {
+                "What to do"
+            }
+        }
+        "monitor_fault_no_device" => {
+            if ja {
+                "T1 が見つかりません"
+            } else {
+                "The T1 was not found"
+            }
+        }
+        "monitor_fix_no_device" => {
+            if ja {
+                "USB の接続を確認してください。Linux では、付属の udev ルール（99-t1-keyboard.rules）が入っているかも確認してください。つなぐと自動で動き出します。"
+            } else {
+                "Check the USB connection. On Linux, also check that the bundled udev rule (99-t1-keyboard.rules) is installed. It resumes by itself once the T1 is connected."
+            }
+        }
+        "monitor_fault_input_permission" => {
+            if ja {
+                "T1 の入力を読む権限がありません"
+            } else {
+                "No permission to read the T1 input"
+            }
+        }
+        "monitor_fix_input_permission" => {
+            if ja {
+                "ターミナルで次を実行し、ログインし直してください。\nsudo usermod -aG input $USER"
+            } else {
+                "Run this in a terminal, then log out and back in.\nsudo usermod -aG input $USER"
+            }
+        }
+        "monitor_fault_uinput" => {
+            if ja {
+                "/dev/uinput に書き込めません（長押し＋KEY とペア押しが使えません）"
+            } else {
+                "Cannot write to /dev/uinput (hold + KEY jump and pair press are unavailable)"
+            }
+        }
+        "monitor_fix_uinput" => {
+            if ja {
+                "次を実行して、ログインし直してください（input グループに入り、udev ルールを追加します）。\nsudo usermod -aG input $USER\necho 'KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\"' | sudo tee /etc/udev/rules.d/99-t1-uinput.rules\nsudo udevadm control --reload && sudo udevadm trigger\n/dev/uinput が無いときは、先に sudo modprobe uinput を実行します。起動のたびに読み込むには、echo uinput | sudo tee /etc/modules-load.d/uinput.conf を実行します。"
+            } else {
+                "Run these, then log out and back in (this adds you to the input group and installs a udev rule).\nsudo usermod -aG input $USER\necho 'KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\"' | sudo tee /etc/udev/rules.d/99-t1-uinput.rules\nsudo udevadm control --reload && sudo udevadm trigger\nIf /dev/uinput does not exist, run sudo modprobe uinput first. To load it at every boot, run: echo uinput | sudo tee /etc/modules-load.d/uinput.conf"
+            }
+        }
+        "monitor_fault_grab" => {
+            if ja {
+                "T1 の入力を独占できません"
+            } else {
+                "The T1 input cannot be taken exclusively"
+            }
+        }
+        "monitor_fix_grab" => {
+            if ja {
+                "別のキー割り当てアプリが T1 を使っていないか確認してください。閉じると自動でやり直します。"
+            } else {
+                "Check that no other key-mapping program is using the T1. It retries by itself once that is closed."
+            }
+        }
+        "monitor_fault_hook" => {
+            if ja {
+                "キー入力の監視を始められません"
+            } else {
+                "Key input monitoring could not be started"
+            }
+        }
+        "monitor_fix_hook" => {
+            if ja {
+                "セキュリティソフトが止めていないか確認し、アプリを再起動してください。"
+            } else {
+                "Check that security software is not blocking it, then restart the app."
+            }
+        }
+        "monitor_fault_audio" => {
+            if ja {
+                "wpctl が見つかりません（ダイヤルで音量を変えられません）"
+            } else {
+                "wpctl was not found (the dial cannot change the volume)"
+            }
+        }
+        "monitor_fix_audio" => {
+            if ja {
+                "PipeWire のツールを入れてください。\nDebian / Ubuntu: sudo apt install wireplumber\nArch: sudo pacman -S wireplumber"
+            } else {
+                "Install the PipeWire tools.\nDebian / Ubuntu: sudo apt install wireplumber\nArch: sudo pacman -S wireplumber"
+            }
+        }
+        "monitor_fault_spawn" => {
+            if ja {
+                "待受のプロセスを起動できません"
+            } else {
+                "The monitor process could not be started"
+            }
+        }
+        "monitor_fix_spawn" => {
+            if ja {
+                "アプリを再起動してください。直らないときは、ログを確認してください: {log}"
+            } else {
+                "Restart the app. If that does not help, check the log: {log}"
+            }
+        }
+        "monitor_fault_exited" => {
+            if ja {
+                "待受がすぐに終了しました"
+            } else {
+                "The monitor exited right after starting"
+            }
+        }
+        "monitor_fix_exited" => {
+            if ja {
+                "ログの最後の数行に理由が出ています: {log}"
+            } else {
+                "The last lines of the log give the reason: {log}"
+            }
+        }
+        "monitor_fault_other" => {
+            if ja {
+                "原因のわからないエラーです"
+            } else {
+                "An unknown error"
+            }
+        }
+        "monitor_fix_other" => {
+            if ja {
+                "ログを確認してください: {log}"
+            } else {
+                "Check the log: {log}"
             }
         }
         "tray_open" => {
@@ -597,20 +779,6 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
                 "画面を開く"
             } else {
                 "Open window"
-            }
-        }
-        "tray_start" => {
-            if ja {
-                "待受の開始"
-            } else {
-                "Start resident"
-            }
-        }
-        "tray_stop" => {
-            if ja {
-                "待受の停止"
-            } else {
-                "Stop resident"
             }
         }
         "tray_quit" => {
@@ -978,7 +1146,7 @@ pub fn help_text(lang: &str) -> &'static str {
          グループは最大5つまで追加できます。保存すると設定ファイルに残ります。\n\n\
          設定はキーボード本体のフラッシュに保存され、このツールでは読み戻せません。\n\
          「現在の設定内容」はこのツールが書き込んだ記録だけを表示します。\n\n\
-         ダイヤルの音量操作は待受（モニター）が必要です。ウィンドウを閉じてもトレイに残ります。"
+         ダイヤルの音量操作や、長押しを使う機能は待受（モニター）が動かします。必要な機能がオンのあいだは自動で起動し、ログイン時にも起動します。ウィンドウを閉じてもトレイに残ります。"
     } else {
         "1. Choose the preset (1-3) at the top. A set of key assignments stored on the T1 keyboard (1-3).\n\
          2. Pick a physical key on the left\n\
@@ -989,7 +1157,7 @@ pub fn help_text(lang: &str) -> &'static str {
          Up to 5 groups can be added. Saved combos stay in the settings file.\n\n\
          Settings are stored in the keyboard flash and cannot be read back.\n\
          The current assignment line shows only what this tool wrote.\n\n\
-         Dial volume control needs the resident monitor. Closing the window leaves the app in the tray."
+         Dial volume control and the hold-based features are run by the resident monitor. It starts automatically while a feature that needs it is on, and at login. Closing the window leaves the app in the tray."
     }
 }
 
@@ -1016,6 +1184,81 @@ pub fn about_text(lang: &str, version: &str, path: &str) -> String {
              Settings:  {path}"
         )
     }
+}
+
+/// The one-line status the Dial page and the tray show.
+pub fn monitor_headline(
+    lang: &str,
+    status: &crate::monitor_ctl::Status,
+    needs: crate::monitor_ctl::Needs,
+    log_path: &str,
+) -> String {
+    use crate::monitor_ctl::{Status, StopReason};
+    match status {
+        Status::Running(faults) if faults.is_empty() => {
+            let mut names = Vec::new();
+            if needs.dial {
+                names.push(tr(lang, "monitor_feat_dial"));
+            }
+            if needs.preset_jump {
+                names.push(tr(lang, "monitor_feat_jump"));
+            }
+            if needs.chords {
+                names.push(tr(lang, "monitor_feat_chords"));
+            }
+            if names.is_empty() {
+                return tr(lang, "monitor_running").to_string();
+            }
+            tr(lang, "monitor_line_running").replace(
+                "{features}",
+                &names.join(if lang == "ja" { "・" } else { ", " }),
+            )
+        }
+        Status::Running(_) => tr(lang, "monitor_line_degraded").to_string(),
+        Status::Stopped(StopReason::NotNeeded) => tr(lang, "monitor_line_off").to_string(),
+        Status::Stopped(StopReason::Starting) => tr(lang, "monitor_line_starting").to_string(),
+        Status::Stopped(StopReason::Failed(fault)) => tr(lang, "monitor_line_failed")
+            .replace("{cause}", &monitor_fault_cause(lang, fault, log_path)),
+    }
+}
+
+fn fault_suffix(code: &str) -> &'static str {
+    use crate::monitor_ctl::code;
+    match code {
+        code::NO_DEVICE => "no_device",
+        code::INPUT_PERMISSION => "input_permission",
+        code::UINPUT => "uinput",
+        code::GRAB => "grab",
+        code::HOOK => "hook",
+        code::AUDIO => "audio",
+        code::SPAWN => "spawn",
+        code::EXITED => "exited",
+        _ => "other",
+    }
+}
+
+/// What went wrong, in words, with the system's own detail appended.
+pub fn monitor_fault_cause(
+    lang: &str,
+    fault: &crate::monitor_ctl::Fault,
+    _log_path: &str,
+) -> String {
+    let key = format!("monitor_fault_{}", fault_suffix(&fault.code));
+    let text = tr(lang, &key);
+    // "exited" carries the log path as its detail, which the fix
+    // text already shows.
+    if fault.detail.is_empty() || fault.code == crate::monitor_ctl::code::EXITED {
+        text.to_string()
+    } else {
+        format!("{text} ({})", fault.detail)
+    }
+}
+
+/// How to fix it, as text the user can follow (commands are plain
+/// lines they can copy).
+pub fn monitor_fault_fix(lang: &str, fault: &crate::monitor_ctl::Fault, log_path: &str) -> String {
+    let key = format!("monitor_fix_{}", fault_suffix(&fault.code));
+    tr(lang, &key).replace("{log}", log_path)
 }
 
 pub fn connect_fault_text(lang: &str, code: &str) -> String {

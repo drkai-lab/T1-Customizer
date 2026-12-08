@@ -105,12 +105,52 @@ fn window(key: &str) -> Option<&'static str> {
         "mod_pick_saved" => "먼저 저장된 조합을 선택해 주세요",
         "monitor_running" => "감시 중",
         "monitor_stopped" => "감시 중지됨",
-        "start_monitor" => "감시 시작",
-        "stop_monitor" => "감시 중지",
-        "monitor_error" => "감시를 시작할 수 없습니다",
+        "monitor_line_running" => "감시 중 (사용 중인 기능: {features})",
+        "monitor_line_degraded" => "감시 중 (일부 기능을 쓸 수 없습니다)",
+        "monitor_line_off" => "감시 중지됨 (필요한 기능이 꺼져 있습니다)",
+        "monitor_line_starting" => "감시 중지됨 (시작하는 중입니다)",
+        "monitor_line_failed" => "감시 중지됨 (시작 실패: {cause})",
+        "monitor_feat_dial" => "다이얼 볼륨·프리셋 전환",
+        "monitor_feat_jump" => "노브를 누른 채 KEY1~KEY3 프리셋 전환",
+        "monitor_feat_chords" => "키 페어 누르기",
+        "monitor_auto_note" => {
+            "감시는 필요한 기능이 켜져 있는 동안 자동으로 시작되고, 로그인할 때도 시작됩니다. 모두 끄면 자동으로 멈추고 로그인 시 시작도 해제됩니다."
+        }
+        "monitor_autostart_error" => "로그인 시 자동 시작을 설정하지 못했습니다: {detail}",
+        "monitor_fix_label" => "해결 방법",
+        "monitor_fault_no_device" => "T1을 찾을 수 없습니다",
+        "monitor_fix_no_device" => {
+            "USB 연결을 확인해 주세요. Linux에서는 함께 제공되는 udev 규칙(99-t1-keyboard.rules)이 설치되어 있는지도 확인해 주세요. T1을 연결하면 자동으로 다시 동작합니다."
+        }
+        "monitor_fault_input_permission" => "T1 입력을 읽을 권한이 없습니다",
+        "monitor_fix_input_permission" => {
+            "터미널에서 아래 명령을 실행한 뒤 다시 로그인해 주세요.\nsudo usermod -aG input $USER"
+        }
+        "monitor_fault_uinput" => {
+            "/dev/uinput에 쓸 수 없습니다 (노브를 누른 채 KEY 전환과 키 페어 누르기를 쓸 수 없습니다)"
+        }
+        "monitor_fix_uinput" => {
+            "아래 명령을 실행한 뒤 다시 로그인해 주세요 (input 그룹에 추가하고 udev 규칙을 설치합니다).\nsudo usermod -aG input $USER\necho 'KERNEL==\"uinput\", GROUP=\"input\", MODE=\"0660\", OPTIONS+=\"static_node=uinput\"' | sudo tee /etc/udev/rules.d/99-t1-uinput.rules\nsudo udevadm control --reload && sudo udevadm trigger\n/dev/uinput이 없으면 먼저 sudo modprobe uinput을 실행해 주세요. 부팅할 때마다 불러오려면 echo uinput | sudo tee /etc/modules-load.d/uinput.conf 를 실행해 주세요."
+        }
+        "monitor_fault_grab" => "T1 입력을 독점할 수 없습니다",
+        "monitor_fix_grab" => {
+            "다른 키 설정 프로그램이 T1을 사용하고 있지 않은지 확인해 주세요. 닫으면 자동으로 다시 시도합니다."
+        }
+        "monitor_fault_hook" => "키 입력 감시를 시작할 수 없습니다",
+        "monitor_fix_hook" => "보안 프로그램이 막고 있지 않은지 확인한 뒤 앱을 다시 시작해 주세요.",
+        "monitor_fault_audio" => "wpctl을 찾을 수 없습니다 (다이얼로 볼륨을 바꿀 수 없습니다)",
+        "monitor_fix_audio" => {
+            "PipeWire 도구를 설치해 주세요.\nDebian / Ubuntu: sudo apt install wireplumber\nArch: sudo pacman -S wireplumber"
+        }
+        "monitor_fault_spawn" => "감시 프로세스를 시작할 수 없습니다",
+        "monitor_fix_spawn" => {
+            "앱을 다시 시작해 주세요. 해결되지 않으면 로그를 확인해 주세요: {log}"
+        }
+        "monitor_fault_exited" => "감시가 시작하자마자 종료되었습니다",
+        "monitor_fix_exited" => "로그의 마지막 몇 줄에 이유가 나와 있습니다: {log}",
+        "monitor_fault_other" => "원인을 알 수 없는 오류입니다",
+        "monitor_fix_other" => "로그를 확인해 주세요: {log}",
         "tray_open" => "화면 열기",
-        "tray_start" => "대기 시작",
-        "tray_stop" => "대기 중지",
         "tray_quit" => "종료",
         "tray_title" => "트레이 메뉴",
         "font_credit" => {
@@ -195,7 +235,7 @@ pub fn help_text() -> &'static str {
      설정은 키보드 본체의 플래시에 저장되며, 이 도구로 다시 읽어 올 수 없습니다.\n\
      '현재 할당 내용'은 이 도구가 쓴 기록만 보여 줍니다.\n\
      \n\
-     다이얼의 볼륨 조작은 감시가 필요합니다. 창을 닫아도 트레이에 남습니다."
+     다이얼의 볼륨 조작과 누르고 있는 동안 쓰는 기능은 감시가 처리합니다. 필요한 기능이 켜져 있는 동안 자동으로 시작되고, 로그인할 때도 시작됩니다. 창을 닫아도 트레이에 남습니다."
 }
 
 pub fn about_text(version: &str, path: &str) -> String {
