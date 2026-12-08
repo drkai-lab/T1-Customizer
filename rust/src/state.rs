@@ -281,7 +281,7 @@ pub fn acquire_resident_lock() -> Option<ResidentLock> {
             attempt += 1;
             std::thread::sleep(std::time::Duration::from_millis(150));
         };
-        return match opened {
+        match opened {
             Some((_, true)) => {
                 log_line("already running (mutex held)");
                 None
@@ -293,7 +293,7 @@ pub fn acquire_resident_lock() -> Option<ResidentLock> {
                 log_line("single-instance mutex unavailable; continuing without it");
                 open_monitor_mutex().map(|(mutex, _)| ResidentLock { _mutex: mutex })
             }
-        };
+        }
     }
     #[cfg(not(windows))]
     {

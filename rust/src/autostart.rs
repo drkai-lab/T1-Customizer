@@ -256,18 +256,19 @@ mod tests {
 
     #[test]
     fn autostart_dir_follows_xdg_then_home() {
+        // An absolute path looks different per platform; build one.
+        let abs = std::env::temp_dir().join("cfg");
+        let home = std::env::temp_dir().join("home");
         assert_eq!(
-            linux_autostart_dir(Some("/x/cfg".into()), Some("/home/u".into())),
-            Some(PathBuf::from("/x/cfg/autostart"))
+            linux_autostart_dir(Some(abs.clone()), Some(home.clone())),
+            Some(abs.join("autostart"))
         );
+        let want_home = home.join(".config").join("autostart");
         assert_eq!(
-            linux_autostart_dir(Some("relative".into()), Some("/home/u".into())),
-            Some(PathBuf::from("/home/u/.config/autostart"))
+            linux_autostart_dir(Some("relative".into()), Some(home.clone())),
+            Some(want_home.clone())
         );
-        assert_eq!(
-            linux_autostart_dir(None, Some("/home/u".into())),
-            Some(PathBuf::from("/home/u/.config/autostart"))
-        );
+        assert_eq!(linux_autostart_dir(None, Some(home)), Some(want_home));
         assert_eq!(linux_autostart_dir(None, None), None);
     }
 
