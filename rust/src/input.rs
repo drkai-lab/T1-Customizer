@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(any(windows, target_os = "macos"))]
 use std::time::{Duration, Instant};
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::state;
 #[cfg(not(any(windows, target_os = "macos")))]
 use crate::tables::normalize_kernel_type;
@@ -262,6 +262,7 @@ fn windows_raw_loop() {
         };
         if RegisterClassW(&class) == 0 {
             state::log_line("windows input backend failed: RegisterClassW");
+            crate::monitor_ctl::set_fault(crate::monitor_ctl::code::HOOK, "RegisterClassW failed");
             return;
         }
         let Ok(hwnd) = CreateWindowExW(
@@ -296,6 +297,11 @@ fn windows_raw_loop() {
         ];
         if RegisterRawInputDevices(&devices, std::mem::size_of::<RAWINPUTDEVICE>() as u32).is_err()
         {
+            state::log_line("windows input backend failed: RegisterRawInputDevices");
+            crate::monitor_ctl::set_fault(
+                crate::monitor_ctl::code::HOOK,
+                "RegisterRawInputDevices failed",
+            );
             return;
         }
         let mut msg = MSG::default();
@@ -578,16 +584,88 @@ pub struct GrabbedT1 {
 }
 
 #[cfg(target_os = "linux")]
+/// Why the T1 could not be grabbed for interception.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+pub enum GrabError {
+    /// No T1 input node exists.
+    NoDevice,
+    /// The nodes exist but cannot be opened (not in the `input` group).
+    Permission(String),
+    /// A node was opened but the exclusive grab was refused.
+    Grab(String),
+    /// `/dev/uinput` is missing or not writable.
+    Uinput(String),
+}
+
+#[cfg(target_os = "linux")]
+impl GrabError {
+    /// The monitor fault code and a detail line for the status file.
+    pub fn fault(&self) -> (&'static str, String) {
+        use crate::monitor_ctl::code;
+        match self {
+            GrabError::NoDevice => (code::NO_DEVICE, "no T1 input node".into()),
+            GrabError::Permission(detail) => (code::INPUT_PERMISSION, detail.clone()),
+            GrabError::Grab(detail) => (code::GRAB, detail.clone()),
+            GrabError::Uinput(detail) => (code::UINPUT, detail.clone()),
+        }
+    }
+}
+
+/// Why no T1 input node can be read: absent (`no_device`) or present
+/// but not openable (`input_permission`). Used when the monitor has
+/// nothing to listen to.
+#[cfg(target_os = "linux")]
+pub fn no_input_cause() -> (&'static str, String) {
+    use crate::monitor_ctl::code;
+    let nodes = crate::transport::linux::t1_input_nodes();
+    if nodes.is_empty() {
+        return (code::NO_DEVICE, "no T1 input node".into());
+    }
+    for (path, _name) in &nodes {
+        if let Err(err) = evdev::Device::open(path)
+            && err.kind() == std::io::ErrorKind::PermissionDenied
+        {
+            return (code::INPUT_PERMISSION, format!("{path}: {err}"));
+        }
+    }
+    (code::NO_DEVICE, "T1 input node cannot be used".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn no_input_cause() -> (&'static str, String) {
+    (crate::monitor_ctl::code::NO_DEVICE, "no T1 input".into())
+}
+
+#[cfg(target_os = "linux")]
 impl GrabbedT1 {
-    pub fn open() -> Option<Self> {
+    pub fn open() -> Result<Self, GrabError> {
         let nodes = crate::transport::linux::t1_input_nodes();
+        if nodes.is_empty() {
+            return Err(GrabError::NoDevice);
+        }
         let mut devices = Vec::new();
         let mut names = Vec::new();
+        let mut permission: Option<String> = None;
+        let mut refused: Option<String> = None;
         for (path, _name) in nodes {
-            let Ok(mut device) = evdev::Device::open(&path) else {
-                continue;
+            let mut device = match evdev::Device::open(&path) {
+                Ok(device) => device,
+                Err(err) => {
+                    if err.kind() == std::io::ErrorKind::PermissionDenied {
+                        permission.get_or_insert(format!("{path}: {err}"));
+                    } else {
+                        refused.get_or_insert(format!("{path}: {err}"));
+                    }
+                    continue;
+                }
             };
-            if device.set_nonblocking(true).is_err() || device.grab().is_err() {
+            if let Err(err) = device.set_nonblocking(true) {
+                refused.get_or_insert(format!("{path}: {err}"));
+                continue;
+            }
+            if let Err(err) = device.grab() {
+                refused.get_or_insert(format!("{path}: {err}"));
                 continue;
             }
             names.push(
@@ -599,14 +677,20 @@ impl GrabbedT1 {
             devices.push(device);
         }
         if devices.is_empty() {
-            return None;
+            return Err(match (permission, refused) {
+                (Some(detail), _) => GrabError::Permission(detail),
+                (None, Some(detail)) => GrabError::Grab(detail),
+                (None, None) => GrabError::NoDevice,
+            });
         }
-        let uinput_fd = unsafe { create_uinput() };
-        if uinput_fd < 0 {
-            state::log_line("pair chords: /dev/uinput unavailable, cannot grab the T1");
-            return None; // devices drop here, releasing the grab
-        }
-        Some(Self {
+        let uinput_fd = match unsafe { create_uinput() } {
+            Ok(fd) => fd,
+            Err(err) => {
+                // devices drop here, releasing the grab
+                return Err(GrabError::Uinput(format!("/dev/uinput: {err}")));
+            }
+        };
+        Ok(Self {
             devices,
             name: names.join(", "),
             uinput_fd,
@@ -1049,6 +1133,10 @@ fn pair_hook_loop() {
             .map(|module| windows::Win32::Foundation::HINSTANCE(module.0));
         let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(pair_ll_keyboard), module, 0) else {
             state::log_line("pair chords: SetWindowsHookExW failed");
+            crate::monitor_ctl::set_fault(
+                crate::monitor_ctl::code::HOOK,
+                "SetWindowsHookExW failed",
+            );
             return;
         };
         PAIR_HOOK_HANDLE.store(hook.0, std::sync::atomic::Ordering::Relaxed);
@@ -1092,15 +1180,16 @@ fn pair_hook_loop() {
 
 /// Create the forwarding virtual device: every key code, the relative
 /// axes and MSC_SCAN, so anything the T1 can send can be re-emitted.
-/// Returns the fd, or -1 on failure.
+/// Returns the fd, or the OS error (a missing or unwritable
+/// `/dev/uinput`, a failed setup ioctl).
 #[cfg(target_os = "linux")]
-unsafe fn create_uinput() -> i32 {
+unsafe fn create_uinput() -> Result<i32, std::io::Error> {
     use uinput_sys::*;
     unsafe {
         let path = std::ffi::CString::new("/dev/uinput").expect("static");
         let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_NONBLOCK);
         if fd < 0 {
-            return -1;
+            return Err(std::io::Error::last_os_error());
         }
         let mut ok = true;
         for (request, bits, max) in [
@@ -1129,9 +1218,10 @@ unsafe fn create_uinput() -> i32 {
         ok &= libc::ioctl(fd, UI_DEV_SETUP, setup.as_ptr()) == 0;
         ok &= libc::ioctl(fd, UI_DEV_CREATE) == 0;
         if !ok {
+            let err = std::io::Error::last_os_error();
             libc::close(fd);
-            return -1;
+            return Err(err);
         }
-        fd
+        Ok(fd)
     }
 }

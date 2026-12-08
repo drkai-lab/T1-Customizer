@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::input::{self, InputSource};
+use crate::monitor_ctl::{self, code as fault_code};
 use crate::pair_chord;
 use crate::preset_gesture::{self, PresetGesture};
 use crate::settings::{self, Settings};
@@ -133,13 +134,13 @@ impl ChordPump {
         cfg: pair_chord::PairChordConfig,
         push_code: Option<u16>,
         gesture_ok: bool,
-    ) -> Option<Self> {
+    ) -> Result<Self, input::GrabError> {
         let grabbed = input::GrabbedT1::open()?;
         state::log_line(&format!(
             "pair chords: monitor attached to {}",
             grabbed.describe()
         ));
-        Some(Self {
+        Ok(Self {
             grabbed,
             engine: pair_chord::PairChordEngine::new(cfg),
             start: Instant::now(),
@@ -343,6 +344,39 @@ impl ChordPump {
     }
 }
 
+/// Open the grabbed pump and keep the status file honest: a failure
+/// is reported (once per distinct cause) with its cause code, a success
+/// clears the faults a failed attempt left behind.
+#[cfg(target_os = "linux")]
+fn try_open_pump(
+    cfg: &pair_chord::PairChordConfig,
+    push_code: Option<u16>,
+    gesture_ok: bool,
+) -> Option<ChordPump> {
+    match ChordPump::open(cfg.clone(), push_code, gesture_ok) {
+        Ok(pump) => {
+            for fault in [
+                fault_code::UINPUT,
+                fault_code::GRAB,
+                fault_code::NO_DEVICE,
+                fault_code::INPUT_PERMISSION,
+            ] {
+                monitor_ctl::clear_fault(fault);
+            }
+            Some(pump)
+        }
+        Err(err) => {
+            let (fault, detail) = err.fault();
+            if monitor_ctl::set_fault(fault, &detail) {
+                state::log_line(&format!(
+                    "pair chords: cannot intercept the T1 ({fault}): {detail}"
+                ));
+            }
+            None
+        }
+    }
+}
+
 /// Push the resident's preset state to the device: switch the
 /// active layer (`switch_layer`, the `[0xA1, layer]` report every
 /// assignment write already uses) and, unless this session already
@@ -452,6 +486,14 @@ pub fn run_monitor() -> i32 {
     };
     state::log_line(&format!("monitor starting (pid {})", std::process::id()));
     state::write_pid_file();
+    monitor_ctl::reset();
+    #[cfg(target_os = "linux")]
+    if !volume::which_wpctl() {
+        // Not fatal: pair chords and the preset jump do not need it.
+        // Only the dial's volume control does, and the GUI says so.
+        state::log_line("wpctl not found: dial volume control is unavailable");
+        monitor_ctl::set_fault(fault_code::AUDIO, "wpctl not found");
+    }
     monitor_loop();
     state::remove_pid_file();
     drop(_lock);
@@ -477,6 +519,8 @@ fn monitor_loop() {
     let mut chord_cfg = pair_chord::PairChordConfig::from_settings(&settings);
     #[cfg(target_os = "linux")]
     let mut chord_pump: Option<ChordPump> = None;
+    #[cfg(target_os = "linux")]
+    let mut pump_retry_at: Option<Instant> = None;
     #[cfg(target_os = "macos")]
     let mut chord_mac_warned = false;
     // Hold-and-twist preset switching. The tracked preset is the
@@ -545,21 +589,35 @@ fn monitor_loop() {
         // cleanly and releases the grab.
         #[cfg(target_os = "linux")]
         {
-            if chord_cfg.intercept_active() && chord_pump.is_none() {
-                chord_pump = ChordPump::open(
-                    chord_cfg.clone(),
+            if chord_cfg.intercept_active()
+                && chord_pump.is_none()
+                && pump_retry_at.is_none_or(|at| Instant::now() >= at)
+            {
+                chord_pump = try_open_pump(
+                    &chord_cfg,
                     push_code,
                     press_action(&settings) == PressAction::Cycle,
                 );
                 if chord_pump.is_some() {
                     source = None;
+                    pump_retry_at = None;
+                } else {
+                    // Not an error to hammer: a missing /dev/uinput
+                    // permission needs the user to act, and the
+                    // listen-only source keeps the dial working
+                    // meanwhile. Try again shortly, so fixing it
+                    // takes effect without restarting the monitor.
+                    pump_retry_at = Some(Instant::now() + Duration::from_secs(5));
                 }
             }
-            if !chord_cfg.intercept_active() && chord_pump.is_some() {
+            if !chord_cfg.intercept_active() {
+                pump_retry_at = None;
+                monitor_ctl::clear_fault(fault_code::UINPUT);
+                monitor_ctl::clear_fault(fault_code::GRAB);
                 if let Some(mut pump) = chord_pump.take() {
                     pump.shutdown();
+                    source = None;
                 }
-                source = None;
             }
         }
         #[cfg(target_os = "macos")]
@@ -586,10 +644,21 @@ fn monitor_loop() {
                     warned_empty = true;
                     state::log_line("no readable input node yet (udev rule / permissions?)");
                 }
+                let (fault, detail) = input::no_input_cause();
+                monitor_ctl::clear_fault(if fault == fault_code::NO_DEVICE {
+                    fault_code::INPUT_PERMISSION
+                } else {
+                    fault_code::NO_DEVICE
+                });
+                if monitor_ctl::set_fault(fault, &detail) {
+                    state::log_line(&format!("input unavailable: {fault}: {detail}"));
+                }
                 thread::sleep(Duration::from_secs(2));
                 continue;
             }
             warned_empty = false;
+            monitor_ctl::clear_fault(fault_code::NO_DEVICE);
+            monitor_ctl::clear_fault(fault_code::INPUT_PERMISSION);
             if let Some(src) = source.as_ref() {
                 state::log_line(&format!("monitor attached to {}", src.describe()));
             }
@@ -616,8 +685,8 @@ fn monitor_loop() {
             if let Some(mut pump) = chord_pump.take() {
                 pump.shutdown();
                 if chord_cfg.intercept_active() {
-                    chord_pump = ChordPump::open(
-                        chord_cfg.clone(),
+                    chord_pump = try_open_pump(
+                        &chord_cfg,
                         push_code,
                         press_action(&settings) == PressAction::Cycle,
                     );
@@ -733,9 +802,11 @@ fn monitor_loop() {
 }
 
 pub fn start_monitor_process() -> Result<(), String> {
-    #[cfg(target_os = "linux")]
-    if !volume::which_wpctl() {
-        return Err("wpctl not found (install pipewire-utils)".into());
+    // Never a second instance: the monitor refuses to start when one
+    // holds the lock, but not spawning one at all is cheaper and keeps
+    // the log clean.
+    if state::monitor_is_running() {
+        return Ok(());
     }
     let exe = std::env::current_exe().map_err(|err| err.to_string())?;
     let mut command = std::process::Command::new(exe);
