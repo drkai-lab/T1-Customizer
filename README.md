@@ -94,12 +94,12 @@ rule for the T1 keyboard, so the device is accessible without root.
 
 ### Debian / Ubuntu (.deb)
 
-Download `t1-customizer_1.0.9_amd64.deb` from the
-[v1.0.9 release](https://github.com/drkai-lab/T1-Customizer/releases/tag/v1.0.9)
+Download `t1-customizer_1.1.0_amd64.deb` from the
+[v1.1.0 release](https://github.com/drkai-lab/T1-Customizer/releases/tag/v1.1.0)
 and install it with apt (which resolves dependencies):
 
 ```bash
-sudo apt install ./t1-customizer_1.0.9_amd64.deb
+sudo apt install ./t1-customizer_1.1.0_amd64.deb
 ```
 
 After installing, unplug and replug the T1 once (so the new udev rule
