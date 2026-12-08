@@ -1281,7 +1281,11 @@ impl App {
                 codes.push(json!(code));
             }
             dial.insert("rotate_codes".into(), Value::Array(codes));
-        } else if self.page == 4 {
+        } else {
+            // Any non-rotation hit is the knob push. The old guard
+            // `self.page == 4` matched the Dial page only while the LED
+            // page existed; since the LED page was removed (0c7e700) the
+            // Dial page is index 3, so a learned push was dropped.
             dial.insert("push_code".into(), json!(code));
         }
         self.save();
