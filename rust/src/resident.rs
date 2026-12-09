@@ -499,6 +499,10 @@ pub fn run_monitor() -> i32 {
     state::log_line(&format!("monitor starting (pid {})", std::process::id()));
     state::write_pid_file();
     monitor_ctl::reset();
+    // Portable installs have no installer shortcut to register
+    // the toast AppUserModelID; register it in the registry
+    // instead (no-op off Windows, and when already up to date).
+    crate::notify::ensure_toast_registration();
     #[cfg(target_os = "linux")]
     if !volume::which_wpctl() {
         // Not fatal: pair chords and the preset jump do not need it.
