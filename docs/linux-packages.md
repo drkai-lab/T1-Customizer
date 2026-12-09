@@ -10,15 +10,15 @@ desktop entry, the app icon, and the udev rule for the T1 keyboard
 
 ## Debian / Ubuntu (.deb)
 
-Download `t1-customizer_1.1.0_amd64.deb` from the
-[GitHub release](https://github.com/drkai-lab/T1-Customizer/releases/tag/v1.1.0)
+Download `t1-customizer_1.1.1_amd64.deb` from the
+[GitHub release](https://github.com/drkai-lab/T1-Customizer/releases/tag/v1.1.1)
 and install it with apt (which resolves dependencies):
 
 ```bash
-sudo apt install ./t1-customizer_1.1.0_amd64.deb
+sudo apt install ./t1-customizer_1.1.1_amd64.deb
 ```
 
-(`sudo dpkg -i t1-customizer_1.1.0_amd64.deb` also works; run
+(`sudo dpkg -i t1-customizer_1.1.1_amd64.deb` also works; run
 `sudo apt -f install` afterwards if dpkg reports missing dependencies.)
 
 To build the package yourself from a checkout:
@@ -30,7 +30,7 @@ sudo apt install libgtk-3-dev libayatana-appindicator3-dev pkg-config
 
 ## Arch Linux (PKGBUILD)
 
-The PKGBUILD lives in `packaging/arch/` and builds from the v1.1.0
+The PKGBUILD lives in `packaging/arch/` and builds from the v1.1.1
 source tarball:
 
 ```bash
