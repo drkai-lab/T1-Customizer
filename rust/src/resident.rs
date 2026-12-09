@@ -452,6 +452,18 @@ fn apply_gesture_switch(
     let _ = settings::save_settings(settings);
     *mtime = settings::settings_mtime();
     apply_preset_to_device(preset, led_written, false, reason);
+    // The switch happened away from the window (a gesture), so the
+    // user gets an OS notification naming the new preset. This is
+    // the only place the resident changes the preset itself, which
+    // keeps the notification single-sourced: the GUI never toasts a
+    // switch (it follows on screen), and the startup sync below
+    // does not come through here (it re-applies the persisted
+    // preset; nothing switched).
+    let lang = settings
+        .get("lang")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    crate::notify::preset_switched(lang, preset);
 }
 
 fn dial_step(settings: &Settings) -> f64 {

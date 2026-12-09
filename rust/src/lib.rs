@@ -16,6 +16,7 @@ pub mod hidparse;
 pub mod input;
 pub mod keys;
 pub mod monitor_ctl;
+pub mod notify;
 pub mod pair_chord;
 pub mod paths;
 pub mod preset_gesture;

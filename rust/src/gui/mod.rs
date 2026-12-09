@@ -1,6 +1,6 @@
 mod app;
 mod fonts;
-mod i18n;
+pub mod i18n;
 mod i18n_ko;
 mod instance;
 

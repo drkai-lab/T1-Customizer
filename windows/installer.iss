@@ -62,7 +62,7 @@ Source: "..\dist-win\t1-keyboard-config-gui.exe"; DestDir: "{app}"; Flags: ignor
 Source: "..\icons\*"; DestDir: "{app}\icons"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#AppNameJa}"; Filename: "{app}\t1-keyboard-config-gui.exe"
+Name: "{group}\{#AppNameJa}"; Filename: "{app}\t1-keyboard-config-gui.exe"; AppUserModelID: "AppWizzKai.T1Customizer"
 Name: "{group}\Uninstall {#AppNameJa}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppNameJa}"; Filename: "{app}\t1-keyboard-config-gui.exe"; Tasks: desktopicon
 
